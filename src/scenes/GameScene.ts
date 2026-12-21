@@ -43,8 +43,10 @@ const BATTLE_TOP = HUD_H;
 const GROUND_Y = 470;
 const BATTLE_BOTTOM = 548;
 const BASE_X = 70;
-const PORTAL_X = 670;
-const PLAYER_MAX_X = 620;
+const PORTAL_X = 662;
+const SWIRL_SX = 0.42;
+const SWIRL_SY = 0.7;
+const PLAYER_MAX_X = PORTAL_X - 40; // donde se frenan al llegar al portal
 const METER_Y = 584;
 const CELL = 64;
 const BOARD_X = (720 - COLS * CELL) / 2;
@@ -76,6 +78,12 @@ export class GameScene extends Phaser.Scene {
 
   private baseHp = BASE_MAX_HP;
   private baseImg!: Phaser.GameObjects.Image;
+  private portalImg!: Phaser.GameObjects.Image;
+  private portalSwirl!: Phaser.GameObjects.Container;
+  private portalHp = 1;
+  private portalMaxHp = 1;
+  private portalBar!: Phaser.GameObjects.Graphics;
+  private portalDown = false;
   private wave = 0;
   private totalWaves = 0;
   private spawnQueue: UnitKind[] = [];
@@ -123,13 +131,19 @@ export class GameScene extends Phaser.Scene {
     this.paused = false;
     this.dragIndex = -1;
     this.overlay = undefined;
+    this.portalDown = false;
     cachedSave = null;
   }
 
   create() {
     // Campo de batalla
     drawEraBackground(this, this.era, 0, BATTLE_TOP, 720, BATTLE_BOTTOM - BATTLE_TOP, GROUND_Y);
-    this.add.image(PORTAL_X + 10, GROUND_Y + 8, `portal_${this.era.id}`).setOrigin(0.5, 1).setScale(0.75);
+    const swirl = this.add.image(0, 0, `swirl_${this.era.id}`);
+    this.tweens.add({ targets: swirl, angle: -360, duration: 2600, repeat: -1 });
+    this.portalSwirl = this.add.container(PORTAL_X + 10, GROUND_Y - 58, [swirl]).setScale(SWIRL_SX, SWIRL_SY);
+    this.portalImg = this.add.image(PORTAL_X + 10, GROUND_Y + 8, `portal_${this.era.id}`).setOrigin(0.5, 1).setScale(0.75);
+    this.portalBar = this.add.graphics().setDepth(940);
+    this.resetPortal();
     this.baseImg = this.add.image(BASE_X - 10, GROUND_Y + 8, `base_${this.era.id}`).setOrigin(0.5, 1).setScale(0.8);
     this.baseImg.setDepth(GROUND_Y - 1);
     this.fx = this.add.graphics().setDepth(900);
@@ -445,7 +459,7 @@ export class GameScene extends Phaser.Scene {
     const x = side === 0 ? BASE_X + 30 : PORTAL_X;
     const baseY = s.flying ? GROUND_Y - 150 + Phaser.Math.Between(-20, 20) : GROUND_Y + Phaser.Math.Between(-6, 14);
     const spr = this.add.image(x, baseY, `u_${this.era.id}_${kind}_${side === 0 ? 'p' : 'e'}`).setOrigin(0.5, 0.96);
-    const sc = (kind === 'heavy' ? 0.85 : 0.68) * (elite ? 1.3 : 1);
+    const sc = (kind === 'heavy' ? 0.74 : 0.58) * (elite ? 1.25 : 1);
     spr.setScale(0).setDepth(baseY);
     if (side === 1) spr.setFlipX(true);
     this.tweens.add({ targets: spr, scale: sc, duration: 300, ease: 'Back.Out' });
@@ -511,6 +525,12 @@ export class GameScene extends Phaser.Scene {
 
   private startWave() {
     this.wave++;
+    if (this.mode === 'survival' && !this.portalDown) {
+      const ratio = this.portalHp / this.portalMaxHp;
+      this.portalMaxHp = this.portalHpFor();
+      this.portalHp = this.portalMaxHp * ratio;
+      this.drawPortalBar();
+    }
     this.spawnQueue = this.buildWave();
     this.spawnInterval = this.mode === 'campaign' ? Math.max(1.0, 2.0 - this.level * 0.12) : Math.max(0.6, 2.0 - this.wave * 0.08);
     this.spawnTimer = 0;
@@ -549,8 +569,9 @@ export class GameScene extends Phaser.Scene {
   private attack(u: Unit, target: Unit | null) {
     const sc = u.spr.getData('sc') as number;
     this.tweens.add({ targets: u.spr, scaleX: sc * 1.2, scaleY: sc * 0.85, duration: 70, yoyo: true });
-    const tx = target ? target.x : BASE_X;
-    const ty = target ? target.baseY - 30 : GROUND_Y - 50;
+    const toPortal = !target && u.side === 0;
+    const tx = target ? target.x : toPortal ? PORTAL_X : BASE_X;
+    const ty = target ? target.baseY - 30 : GROUND_Y - (toPortal ? 70 : 50);
     const dmg = u.atk;
     const hit = () => {
       if (target) {
@@ -563,6 +584,8 @@ export class GameScene extends Phaser.Scene {
           else target.spr.clearTint();
         });
         if (target.hp <= 0) this.killUnit(target);
+      } else if (toPortal) {
+        this.damagePortal(dmg / eraMult(this.eraIndex), tx, ty);
       } else {
         this.damageBase(dmg / eraMult(this.eraIndex) / 2);
       }
@@ -574,6 +597,80 @@ export class GameScene extends Phaser.Scene {
     } else {
       hit();
     }
+  }
+
+  private portalHpFor(): number {
+    if (this.mode === 'campaign') return 260 + 70 * this.level;
+    return 220 + 60 * Math.max(1, this.wave);
+  }
+
+  private resetPortal() {
+    this.portalMaxHp = this.portalHpFor();
+    this.portalHp = this.portalMaxHp;
+    this.portalDown = false;
+    this.portalImg.setAlpha(1).setScale(0.75).clearTint();
+    this.portalSwirl.setVisible(true).setScale(SWIRL_SX, SWIRL_SY);
+    this.drawPortalBar();
+  }
+
+  private drawPortalBar() {
+    const g = this.portalBar;
+    g.clear();
+    if (this.portalDown) return;
+    const w = 96;
+    const x = 720 - w - 14;
+    const y = GROUND_Y - 172;
+    const pct = Math.max(0, this.portalHp / this.portalMaxHp);
+    g.fillStyle(INK_COLOR, 1).fillRoundedRect(x - 3, y - 3, w + 6, 16, 7);
+    g.fillStyle(0xb388ff, 1).fillRoundedRect(x, y, Math.max(6, w * pct), 10, 5);
+  }
+
+  private damagePortal(d: number, x: number, y: number) {
+    if (this.portalDown || this.over) return;
+    this.portalHp -= d;
+    this.portalImg.setTintFill(0xffffff);
+    this.time.delayedCall(70, () => this.portalImg.clearTint());
+    this.tweens.add({ targets: this.portalImg, scaleX: 0.7, duration: 60, yoyo: true });
+    const s = this.add.image(x + Phaser.Math.Between(-10, 10), y + Phaser.Math.Between(-20, 20), 'spark').setTint(0xffeb3b).setDepth(903);
+    this.tweens.add({ targets: s, scale: 2.5, alpha: 0, duration: 220, onComplete: () => s.destroy() });
+    this.drawPortalBar();
+    if (this.portalHp <= 0) this.destroyPortal();
+  }
+
+  private destroyPortal() {
+    this.portalDown = true;
+    this.drawPortalBar();
+    this.cameras.main.shake(400, 0.012);
+    for (let i = 0; i < 18; i++) {
+      const s = this.add.image(PORTAL_X + 10, GROUND_Y - 70, 'spark').setTint(Phaser.Utils.Array.GetRandom([0xb388ff, 0xffeb3b, 0xff6ec7])).setDepth(950);
+      const a = Math.random() * Math.PI * 2;
+      const r = Phaser.Math.Between(60, 140);
+      this.tweens.add({ targets: s, x: s.x + Math.cos(a) * r, y: s.y + Math.sin(a) * r, scale: 0.2, alpha: 0, duration: 600, onComplete: () => s.destroy() });
+    }
+    this.tweens.add({ targets: [this.portalImg, this.portalSwirl], scale: 0, duration: 450, ease: 'Back.In' });
+    const bonus = this.mode === 'campaign' ? 20 : 15 + 5 * this.wave;
+    this.coinsEarned += bonus;
+    this.score += 200;
+    popText(this, 400, 220, `¡PORTAL DESTRUIDO! +${bonus}`, '#ffd23f', 40);
+    // los enemigos que quedan huyen/desaparecen
+    for (const u of this.units) if (u.alive && u.side === 1) this.killUnit(u);
+    this.spawnQueue = [];
+    if (this.mode === 'campaign') {
+      this.time.delayedCall(1200, () => this.finish(true));
+    } else {
+      // supervivencia: se salta a la siguiente oleada y el portal renace más fuerte
+      this.waveState = 'break';
+      this.breakTimer = 4;
+      this.time.delayedCall(3000, () => {
+        if (this.over) return;
+        this.resetPortal();
+        this.portalImg.setScale(0);
+        this.portalSwirl.setScale(0);
+        this.tweens.add({ targets: this.portalImg, scale: 0.75, duration: 500, ease: 'Back.Out' });
+        this.tweens.add({ targets: this.portalSwirl, scaleX: SWIRL_SX, scaleY: SWIRL_SY, duration: 500, ease: 'Back.Out' });
+      });
+    }
+    this.updateHud();
   }
 
   private killUnit(u: Unit) {
@@ -611,7 +708,7 @@ export class GameScene extends Phaser.Scene {
       if (this.breakTimer <= 0) this.startWave();
     } else if (this.waveState === 'spawning') {
       this.spawnTimer -= dt;
-      if (this.spawnTimer <= 0 && this.spawnQueue.length) {
+      if (this.spawnTimer <= 0 && this.spawnQueue.length && !this.portalDown) {
         this.makeUnit(1, this.spawnQueue.shift()!, false);
         this.spawnTimer = this.spawnInterval * Phaser.Math.FloatBetween(0.7, 1.3);
       }
@@ -635,6 +732,8 @@ export class GameScene extends Phaser.Scene {
       const target = this.findTarget(u);
       let attackingBase = false;
       if (!target && u.side === 1 && u.x - BASE_X <= u.range + 40) attackingBase = true;
+      // al llegar a la orilla, las unidades del jugador golpean el portal enemigo
+      if (!target && u.side === 0 && !this.portalDown && PORTAL_X - u.x <= u.range + 45) attackingBase = true;
       if (target || attackingBase) {
         if (u.t <= 0) {
           u.t = u.cd;
@@ -656,7 +755,7 @@ export class GameScene extends Phaser.Scene {
     for (const u of this.units) {
       if (!u.alive || u.hp >= u.maxHp) continue;
       const w = 44;
-      const y = u.spr.y - 78 * (u.spr.getData('sc') as number) - 8;
+      const y = u.spr.y - 108 * (u.spr.getData('sc') as number) - 4;
       this.fx.fillStyle(INK_COLOR, 1).fillRect(u.x - w / 2 - 2, y - 2, w + 4, 10);
       this.fx.fillStyle(u.side === 0 ? 0x4ee06b : 0xff4d5e, 1).fillRect(u.x - w / 2, y, w * Math.max(0, u.hp / u.maxHp), 6);
     }
