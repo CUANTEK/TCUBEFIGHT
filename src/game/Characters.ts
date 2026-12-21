@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { ERAS, Era, KIND_COLORS, UnitKind } from '../data';
+import { G, P, ball, blob, dark, light, limb, oval, shadow, shape } from './Draw';
 
 /**
  * Personajes cartoon dibujados con curvas suaves (Catmull-Rom cerradas),
@@ -12,120 +13,6 @@ const INK = 0x1a1a2e;
 const SKIN = 0xffc9a0;
 const BLUSH = 0xff8a9a;
 
-type G = Phaser.GameObjects.Graphics;
-type P = [number, number];
-type V = Phaser.Math.Vector2;
-
-// ---------------------------------------------------------------- utilidades de color
-function mix(a: number, b: number, t: number): number {
-  const ca = Phaser.Display.Color.IntegerToColor(a);
-  const cb = Phaser.Display.Color.IntegerToColor(b);
-  return Phaser.Display.Color.GetColor(
-    ca.red + (cb.red - ca.red) * t,
-    ca.green + (cb.green - ca.green) * t,
-    ca.blue + (cb.blue - ca.blue) * t,
-  );
-}
-const dark = (c: number, t = 0.3) => mix(c, 0x000000, t);
-const light = (c: number, t = 0.35) => mix(c, 0xffffff, t);
-
-// ---------------------------------------------------------------- formas suaves
-function smooth(pts: P[], seg = 10): V[] {
-  const out: V[] = [];
-  const n = pts.length;
-  for (let i = 0; i < n; i++) {
-    const p0 = pts[(i - 1 + n) % n];
-    const p1 = pts[i];
-    const p2 = pts[(i + 1) % n];
-    const p3 = pts[(i + 2) % n];
-    for (let s = 0; s < seg; s++) {
-      const t = s / seg;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const f = (a: number, b: number, c: number, d: number) =>
-        0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
-      out.push(new Phaser.Math.Vector2(f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])));
-    }
-  }
-  return out;
-}
-
-function transform(pts: P[], k: number, dx: number, dy: number): P[] {
-  let cx = 0;
-  let cy = 0;
-  for (const [x, y] of pts) {
-    cx += x;
-    cy += y;
-  }
-  cx /= pts.length;
-  cy /= pts.length;
-  return pts.map(([x, y]) => [cx + (x - cx) * k + dx, cy + (y - cy) * k + dy]);
-}
-
-/** Forma rellena con sombra inferior, brillo y contorno. */
-function shape(g: G, pts: P[], fill: number, opts: { stroke?: number; shade?: boolean; shine?: boolean } = {}) {
-  const { stroke = 4.5, shade = true, shine = true } = opts;
-  const base = smooth(pts);
-  g.fillStyle(shade ? dark(fill, 0.28) : fill, 1);
-  g.fillPoints(base, true);
-  if (shade) {
-    g.fillStyle(fill, 1);
-    g.fillPoints(smooth(transform(pts, 0.86, -2, -3)), true);
-  }
-  if (shine) {
-    g.fillStyle(0xffffff, 0.35);
-    g.fillPoints(smooth(transform(pts, 0.32, -6, -9)), true);
-  }
-  if (stroke > 0) {
-    g.lineStyle(stroke, INK, 1);
-    g.strokePoints(base, true, true);
-  }
-}
-
-/** Puntos de una elipse (opcionalmente deformada). */
-function oval(cx: number, cy: number, rx: number, ry: number, n = 10, warp?: (a: number) => number): P[] {
-  const pts: P[] = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    const k = warp ? warp(a) : 1;
-    pts.push([cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k]);
-  }
-  return pts;
-}
-
-function blob(g: G, cx: number, cy: number, rx: number, ry: number, fill: number, opts?: Parameters<typeof shape>[3]) {
-  shape(g, oval(cx, cy, rx, ry), fill, opts);
-}
-
-/** Extremidad gruesa con puntas redondas. */
-function limb(g: G, x1: number, y1: number, x2: number, y2: number, w: number, color: number) {
-  g.lineStyle(w + 8, INK, 1);
-  g.lineBetween(x1, y1, x2, y2);
-  g.fillStyle(INK, 1);
-  g.fillCircle(x1, y1, (w + 8) / 2);
-  g.fillCircle(x2, y2, (w + 8) / 2);
-  g.lineStyle(w, color, 1);
-  g.lineBetween(x1, y1, x2, y2);
-  g.fillStyle(color, 1);
-  g.fillCircle(x1, y1, w / 2);
-  g.fillCircle(x2, y2, w / 2);
-}
-
-function ball(g: G, x: number, y: number, r: number, fill: number, stroke = 4) {
-  g.fillStyle(dark(fill, 0.25), 1);
-  g.fillCircle(x, y, r);
-  g.fillStyle(fill, 1);
-  g.fillCircle(x - r * 0.12, y - r * 0.14, r * 0.82);
-  g.fillStyle(0xffffff, 0.5);
-  g.fillCircle(x - r * 0.38, y - r * 0.4, r * 0.25);
-  g.lineStyle(stroke, INK, 1);
-  g.strokeCircle(x, y, r);
-}
-
-function shadow(g: G, cx: number, w: number) {
-  g.fillStyle(0x000000, 0.22);
-  g.fillEllipse(cx, 122, w, 9);
-}
 
 // ---------------------------------------------------------------- caras
 type Face = 'cute' | 'angry' | 'zombie' | 'robot' | 'alien' | 'beast';

@@ -1,16 +1,10 @@
 import Phaser from 'phaser';
-import {
-  ERAS,
-  KINDS,
-  LEVELS_PER_ERA,
-  eraUnlocked,
-  loadSave,
-  playerLevel,
-  xpForLevel,
-} from '../data';
-import { drawEraBackground, INK_COLOR } from '../game/Art';
-import { button, panel, txt } from '../ui';
+import { ERAS, KINDS, loadSave, playerLevel, xpForLevel } from '../data';
+import { drawEraBackground } from '../game/Art';
+import { INK, fillSmooth, squircle, strokeSmooth } from '../game/Draw';
+import { button, panel, pulse, txt } from '../ui';
 
+/** Pantalla de inicio: título, desfile de unidades y un gran botón JUGAR. */
 export class MenuScene extends Phaser.Scene {
   constructor() {
     super('Menu');
@@ -18,107 +12,60 @@ export class MenuScene extends Phaser.Scene {
 
   create() {
     const save = loadSave();
-    let eraIndex: number = this.registry.get('eraIndex') ?? 0;
+    const eraIndex: number = this.registry.get('eraIndex') ?? 0;
     const era = ERAS[eraIndex];
-    const unlocked = eraUnlocked(save, eraIndex);
+    drawEraBackground(this, era, 0, 0, 720, 1280, 820);
 
-    drawEraBackground(this, era, 0, 0, 720, 1280, 760);
+    // Logo
+    const logo = this.add.container(360, 190);
+    const lg = this.add.graphics();
+    const plate = squircle(-270, -120, 540, 240, 60, 4, 11);
+    fillSmooth(lg, plate.map(([x, y]) => [x + 6, y + 14]), 0x000000, 0.3);
+    fillSmooth(lg, plate, 0x7c4dff);
+    strokeSmooth(lg, plate, 9);
+    fillSmooth(lg, squircle(-240, -104, 480, 60, 30, 2, 4), 0xb39dff, 0.6);
+    // bloquecitos decorativos
+    const colors = [0xff4d5e, 0x3fa9ff, 0x4ee06b, 0xffc93c];
+    colors.forEach((c, i) => {
+      const bx = -250 + i * 150 + (i % 2) * 20;
+      const by = i % 2 ? 96 : -150;
+      const b = squircle(bx, by, 46, 46, 12, 1.5, i + 20);
+      fillSmooth(lg, b, c);
+      strokeSmooth(lg, b, 5);
+    });
+    logo.add(lg);
+    logo.add(txt(this, 0, -36, 'TCUBE', 104, '#ffd23f', 16));
+    logo.add(txt(this, 0, 56, 'FIGHT', 104, '#ffffff', 16));
+    logo.setAngle(-3);
+    this.tweens.add({ targets: logo, angle: 3, yoyo: true, repeat: -1, duration: 1600, ease: 'Sine.InOut' });
+    this.tweens.add({ targets: logo, y: 200, yoyo: true, repeat: -1, duration: 1100, ease: 'Sine.InOut' });
 
-    // Título
-    const title = txt(this, 360, 110, 'TCUBE\nFIGHT', 96, '#ffd23f', 14).setLineSpacing(-20);
-    this.tweens.add({ targets: title, scale: 1.05, yoyo: true, repeat: -1, duration: 900, ease: 'Sine.InOut' });
-    title.setAngle(-4);
-
-    // Jugador: nivel, XP, monedas
+    // Tarjeta del jugador
     const lvl = playerLevel(save.xp);
-    panel(this, 360, 262, 640, 84, 0x2b1d4a);
-    txt(this, 120, 262, `NV ${lvl}`, 38, '#7cf3ff');
+    panel(this, 360, 400, 600, 96, 0x2b1d4a);
+    txt(this, 130, 400, `NV ${lvl}`, 40, '#7cf3ff');
     const cur = xpForLevel(lvl);
     const next = xpForLevel(lvl + 1);
     const pct = Phaser.Math.Clamp((save.xp - cur) / (next - cur), 0, 1);
     const bar = this.add.graphics();
-    bar.fillStyle(INK_COLOR, 1).fillRoundedRect(190, 246, 260, 32, 14);
-    bar.fillStyle(0x7cf3ff, 1).fillRoundedRect(194, 250, Math.max(16, 252 * pct), 24, 10);
-    txt(this, 320, 262, `${save.xp - cur}/${next - cur} XP`, 20, '#ffffff', 5);
-    this.add.image(520, 262, 'coin').setScale(0.8);
-    txt(this, 600, 262, `${save.coins}`, 36, '#ffd23f');
+    const track = squircle(200, 384, 240, 32, 15, 0.8, 5);
+    fillSmooth(bar, track, INK);
+    if (pct > 0) fillSmooth(bar, squircle(204, 388, Math.max(28, 232 * pct), 24, 11, 0.4, 6), 0x7cf3ff);
+    txt(this, 320, 400, `${save.xp - cur}/${next - cur} XP`, 20, '#ffffff', 5);
+    this.add.image(510, 400, 'coin').setScale(0.85);
+    txt(this, 590, 400, `${save.coins}`, 38, '#ffd23f');
 
-    // Selector de época
-    panel(this, 360, 470, 640, 300, unlocked ? 0xfff3d6 : 0xb0a8c0);
-    txt(this, 360, 352, `ÉPOCA ${eraIndex + 1}: ${era.name.toUpperCase()}`, 34, '#ffffff');
-    const change = (d: number) => {
-      const n = Phaser.Math.Wrap(eraIndex + d, 0, ERAS.length);
-      this.registry.set('eraIndex', n);
-      this.scene.restart();
-    };
-    button(this, 70, 470, 70, 90, '<', 0xff8c42, () => change(-1), 44);
-    button(this, 650, 470, 70, 90, '>', 0xff8c42, () => change(1), 44);
-
+    // Desfile de unidades sobre el suelo
     KINDS.forEach((k, i) => {
-      const x = 165 + i * 130;
-      const img = this.add.image(x, 450, `u_${era.id}_${k}_p`).setScale(1.05);
-      if (!unlocked) img.setTint(0x222222);
-      this.tweens.add({
-        targets: img,
-        y: 440,
-        yoyo: true,
-        repeat: -1,
-        duration: 420 + i * 60,
-        ease: 'Sine.InOut',
-      });
-      txt(this, x, 528, unlocked ? era.unitNames[k] : '???', 18, '#ffffff', 5);
+      const img = this.add.image(140 + i * 150, 826, `u_${era.id}_${k}_p`).setOrigin(0.5, 0.95).setScale(k === 'heavy' ? 1.0 : 0.85);
+      this.tweens.add({ targets: img, y: 808, yoyo: true, repeat: -1, duration: 380 + i * 70, ease: 'Sine.InOut', delay: i * 120 });
     });
-    if (!unlocked) {
-      txt(this, 360, 590, 'Completa la época anterior', 26, '#ff6b6b', 6);
-    }
 
-    // Niveles de campaña
-    const done = save.progress[era.id] ?? 0;
-    txt(this, 360, 670, 'CAMPAÑA', 40, '#ffffff');
-    for (let i = 0; i < LEVELS_PER_ERA; i++) {
-      const x = 120 + i * 120;
-      const playable = unlocked && i <= done;
-      const b = button(
-        this,
-        x,
-        750,
-        96,
-        96,
-        `${i + 1}`,
-        i < done ? 0x4ee06b : 0xff4d5e,
-        () => this.scene.start('Game', { eraIndex, mode: 'campaign', level: i + 1 }),
-        44,
-      );
-      b.setEnabled(playable);
-      if (i < done) this.add.image(x + 34, 712, 'star').setScale(0.6);
-    }
+    // Botones principales
+    const play = button(this, 360, 990, 480, 130, 'JUGAR', 0x4ee06b, () => this.scene.start('Mode'), 64, 'play');
+    pulse(this, play);
+    button(this, 360, 1140, 400, 100, 'MEJORAS', 0x3fa9ff, () => this.scene.start('Shop'), 40, 'up');
 
-    // Supervivencia con récord por época
-    const rec = save.survival[era.id];
-    const sb = button(
-      this,
-      360,
-      900,
-      540,
-      100,
-      'SUPERVIVENCIA',
-      0x9b5cff,
-      () => this.scene.start('Game', { eraIndex, mode: 'survival', level: 1 }),
-      42,
-    );
-    sb.setEnabled(unlocked);
-    txt(
-      this,
-      360,
-      975,
-      rec ? `Récord ${era.name}: oleada ${rec.waves} · ${rec.score} pts` : `Sin récord en ${era.name}`,
-      24,
-      '#ffeb3b',
-      6,
-    );
-
-    button(this, 360, 1080, 540, 100, 'MEJORAS', 0x3fa9ff, () => this.scene.start('Shop'), 42);
-
-    txt(this, 360, 1210, 'Junta líneas con bloques de color:\ncada color invoca su tipo de unidad', 22, '#ffffff', 5);
+    txt(this, 360, 1236, 'Completa líneas: cada color invoca su tipo de unidad', 20, '#ffffff', 5);
   }
 }

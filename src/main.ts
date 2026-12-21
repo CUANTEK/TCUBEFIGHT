@@ -4,6 +4,9 @@ import { BootScene } from './scenes/BootScene';
 import { MenuScene } from './scenes/MenuScene';
 import { GameScene } from './scenes/GameScene';
 import { ShopScene } from './scenes/ShopScene';
+import { ModeScene } from './scenes/ModeScene';
+import { CampaignScene } from './scenes/CampaignScene';
+import { SurvivalScene } from './scenes/SurvivalScene';
 
 async function start() {
   try {
@@ -22,7 +25,7 @@ async function start() {
       height: 1280,
     },
     input: { activePointers: 2 },
-    scene: [BootScene, MenuScene, GameScene, ShopScene],
+    scene: [BootScene, MenuScene, ModeScene, CampaignScene, SurvivalScene, GameScene, ShopScene],
   });
   (window as unknown as { game: Phaser.Game }).game = game;
 }

@@ -54,6 +54,6 @@ export class ShopScene extends Phaser.Scene {
     });
     void coinsT;
 
-    button(this, 360, 1190, 400, 100, 'VOLVER', 0xff8c42, () => this.scene.start('Menu'), 40);
+    button(this, 360, 1190, 400, 100, 'VOLVER', 0xff8c42, () => this.scene.start('Menu'), 40, 'back');
   }
 }

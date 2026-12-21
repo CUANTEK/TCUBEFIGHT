@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ERAS, Era, KINDS, KIND_COLORS } from '../data';
+import { ERAS, Era, KINDS, KIND_COLORS, UnitKind } from '../data';
 import { UNIT_SIZE, drawUnit } from './Characters';
 
 /**
@@ -66,17 +66,51 @@ function stick(g: G, x1: number, y1: number, x2: number, y2: number, color: numb
   g.lineBetween(x1, y1, x2, y2);
 }
 
-function drawBlock(g: G, color: number, size: number) {
-  const pad = 2;
-  g.fillStyle(darken(color, 0.35), 1);
-  g.fillRoundedRect(pad, pad + 3, size - pad * 2, size - pad * 2 - 3, 12);
+function drawBlock(g: G, kind: UnitKind, color: number, size: number) {
+  const p = 3;
+  const sz = size - p * 2;
+  // cuerpo tipo gomita con canto inferior
+  g.fillStyle(darken(color, 0.4), 1);
+  g.fillRoundedRect(p, p, sz, sz, 15);
   g.fillStyle(color, 1);
-  g.fillRoundedRect(pad, pad, size - pad * 2, size - pad * 2 - 6, 12);
+  g.fillRoundedRect(p + 1, p, sz - 2, sz - 8, 14);
+  g.fillStyle(lighten(color, 0.25), 1);
+  g.fillRoundedRect(p + 6, p + 5, sz - 12, sz * 0.42, 10);
+  g.fillStyle(color, 1);
+  g.fillRoundedRect(p + 6, p + 5 + sz * 0.22, sz - 12, sz * 0.4, 10);
   g.lineStyle(4, INK, 1);
-  g.strokeRoundedRect(pad, pad, size - pad * 2, size - pad * 2, 12);
-  g.fillStyle(0xffffff, 0.45);
-  g.fillRoundedRect(10, 8, size * 0.45, 9, 5);
-  g.fillCircle(size - 16, size - 20, 4);
+  g.strokeRoundedRect(p, p, sz, sz, 15);
+  // ícono de la unidad
+  const c = size / 2;
+  const cy = c - 3;
+  const ic = darken(color, 0.45);
+  g.fillStyle(ic, 0.9);
+  g.lineStyle(0, 0, 0);
+  if (kind === 'infantry') {
+    // espada
+    g.fillTriangle(c - 4, cy + 6, c + 4, cy + 6, c, cy - 16);
+    g.fillRect(c - 4, cy - 8, 8, 14);
+    g.fillRoundedRect(c - 11, cy + 5, 22, 5, 2);
+    g.fillRoundedRect(c - 2.5, cy + 9, 5, 9, 2);
+  } else if (kind === 'archer') {
+    // diana
+    g.lineStyle(4, ic, 0.9);
+    g.strokeCircle(c, cy + 1, 13);
+    g.fillCircle(c, cy + 1, 5);
+  } else if (kind === 'flyer') {
+    // ala
+    g.fillTriangle(c - 14, cy + 10, c + 14, cy - 14, c + 8, cy + 10);
+    g.fillTriangle(c - 14, cy + 10, c + 2, cy - 4, c + 2, cy + 12);
+    g.fillTriangle(c - 6, cy + 12, c + 10, cy + 2, c + 10, cy + 12);
+  } else {
+    // escudo
+    g.fillRoundedRect(c - 12, cy - 13, 24, 16, 4);
+    g.fillTriangle(c - 12, cy, c + 12, cy, c, cy + 17);
+  }
+  // brillos
+  g.fillStyle(0xffffff, 0.6);
+  g.fillRoundedRect(p + 9, p + 6, sz * 0.32, 6, 3);
+  g.fillCircle(size - 14, p + 9, 3);
 }
 
 function drawBase(g: G, era: Era) {
@@ -208,7 +242,7 @@ export function generateTextures(scene: Phaser.Scene): void {
     make(`portal_${era.id}`, 120, 200, () => drawPortal(g, era));
     make(`swirl_${era.id}`, 160, 160, () => drawSwirl(g, era));
   }
-  for (const kind of KINDS) make(`block_${kind}`, 64, 64, () => drawBlock(g, KIND_COLORS[kind], 64));
+  for (const kind of KINDS) make(`block_${kind}`, 64, 64, () => drawBlock(g, kind, KIND_COLORS[kind], 64));
   make('coin', 48, 50, () => drawCoin(g));
   make('heart', 48, 48, () => drawHeart(g));
   make('star', 48, 50, () => drawStar(g, 0xffd700));
@@ -220,92 +254,6 @@ export function generateTextures(scene: Phaser.Scene): void {
   g.destroy();
 }
 
-/** Fondo de cada época dibujado sobre un rectángulo. */
-export function drawEraBackground(scene: Phaser.Scene, era: Era, x: number, y: number, w: number, h: number, groundY: number) {
-  const ei = ERAS.indexOf(era);
-  const g = scene.add.graphics();
-  g.fillGradientStyle(era.sky[0], era.sky[0], era.sky[1], era.sky[1], 1);
-  g.fillRect(x, y, w, h);
-  // sol / luna
-  g.fillStyle(ei === 3 ? 0xff6ec7 : 0xfff59d, 1);
-  g.fillCircle(x + w - 120, y + 70, 36);
-  g.fillStyle(0xffffff, 0.25);
-  g.fillCircle(x + w - 120, y + 70, 50);
-  // siluetas lejanas
-  const far = darken(era.sky[1], 0.25);
-  g.fillStyle(far, 1);
-  if (ei === 0) {
-    g.fillTriangle(x + 40, groundY, x + 160, y + 130, x + 280, groundY);
-    g.fillTriangle(x + 220, groundY, x + 380, y + 90, x + 540, groundY);
-    g.fillStyle(0xff7043, 1);
-    g.fillTriangle(x + 360, y + 100, x + 380, y + 90, x + 400, y + 100);
-  } else if (ei === 1) {
-    for (let i = 0; i < 3; i++) {
-      const bx = x + 180 + i * 150;
-      g.fillRect(bx, groundY - 140 + i * 20, 70, 140);
-      for (let k = 0; k < 4; k++) g.fillRect(bx - 4 + k * 20, groundY - 156 + i * 20, 14, 18);
-    }
-  } else if (ei === 2) {
-    let bx = x + 140;
-    while (bx < x + w - 60) {
-      const bh = 80 + ((bx * 37) % 140);
-      g.fillStyle(far, 1);
-      g.fillRect(bx, groundY - bh, 54, bh);
-      g.fillStyle(0xfff59d, 0.6);
-      for (let wy = groundY - bh + 12; wy < groundY - 12; wy += 22) g.fillRect(bx + 10, wy, 10, 10), g.fillRect(bx + 32, wy, 10, 10);
-      bx += 64;
-    }
-  } else {
-    g.lineStyle(2, 0x00e5ff, 0.35);
-    for (let i = 0; i < 14; i++) g.lineBetween(x + w / 2, groundY - 40, x - 400 + i * 110, groundY + 60);
-    g.fillStyle(0xffffff, 0.8);
-    for (let i = 0; i < 40; i++) g.fillCircle(x + ((i * 97) % w), y + ((i * 53) % (groundY - y - 60)), 1.5);
-  }
-  // suelo
-  g.fillStyle(era.groundTop, 1);
-  g.fillRect(x, groundY, w, 18);
-  g.fillStyle(era.ground, 1);
-  g.fillRect(x, groundY + 18, w, y + h - groundY - 18);
-  g.lineStyle(4, INK, 1);
-  g.lineBetween(x, groundY, x + w, groundY);
-  // detalles del suelo: piedritas, pasto y flores / luces
-  for (let i = 0; i < 9; i++) {
-    const px = x + 30 + ((i * 173) % (w - 60));
-    const py = groundY + 30 + ((i * 37) % Math.max(10, y + h - groundY - 40));
-    g.fillStyle(darken(era.ground, 0.25), 1);
-    g.fillEllipse(px, py, 18 + (i % 3) * 6, 9);
-    g.fillStyle(lighten(era.ground, 0.15), 1);
-    g.fillEllipse(px - 2, py - 2, 8, 3);
-  }
-  for (let i = 0; i < 14; i++) {
-    const px = x + 10 + i * (w / 14) + ((i * 29) % 20);
-    if (ei === 3) {
-      g.fillStyle(i % 2 ? 0xff3df0 : 0x00e5ff, 0.9);
-      g.fillCircle(px, groundY + 9, 3);
-      continue;
-    }
-    const gc = ei === 2 ? 0x6b7a5a : darken(era.groundTop, 0.15);
-    g.fillStyle(gc, 1);
-    g.fillTriangle(px - 6, groundY + 2, px - 2, groundY - 12, px + 2, groundY + 2);
-    g.fillTriangle(px - 1, groundY + 2, px + 4, groundY - 16, px + 8, groundY + 2);
-    g.fillTriangle(px + 5, groundY + 2, px + 10, groundY - 9, px + 12, groundY + 2);
-    if (i % 4 === 1 && ei < 2) {
-      g.fillStyle([0xff6ec7, 0xffeb3b, 0xffffff][i % 3], 1);
-      g.fillCircle(px + 4, groundY - 18, 4);
-      g.fillStyle(0xffb300, 1);
-      g.fillCircle(px + 4, groundY - 18, 1.6);
-    }
-  }
-  // nubes
-  if (ei !== 3) {
-    g.fillStyle(0xffffff, 0.85);
-    for (const [cx, cy] of [[x + 140, y + 60], [x + 420, y + 110]]) {
-      g.fillCircle(cx, cy, 22);
-      g.fillCircle(cx + 26, cy - 8, 28);
-      g.fillCircle(cx + 54, cy, 20);
-    }
-  }
-  return g;
-}
+export { drawEraBackground } from './Backgrounds';
 
 export const INK_COLOR = INK;

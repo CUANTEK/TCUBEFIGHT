@@ -13,6 +13,7 @@ import {
 } from '../data';
 import { Board, COLS, Piece, ROWS, randomPiece } from '../game/Board';
 import { INK_COLOR, drawEraBackground } from '../game/Art';
+import { ball, fillSmooth, squircle, strokeSmooth } from '../game/Draw';
 import { button, panel, popText, txt } from '../ui';
 
 type Mode = 'campaign' | 'survival';
@@ -44,6 +45,8 @@ const GROUND_Y = 470;
 const BATTLE_BOTTOM = 548;
 const BASE_X = 70;
 const PORTAL_X = 662;
+const FIRST_BREAK = 12; // segundos para armar unidades antes de la 1a oleada
+const WAVE_BREAK = 7;
 const SWIRL_SX = 0.42;
 const SWIRL_SY = 0.7;
 const PLAYER_MAX_X = PORTAL_X - 40; // donde se frenan al llegar al portal
@@ -103,6 +106,9 @@ export class GameScene extends Phaser.Scene {
   private hudScore!: Phaser.GameObjects.Text;
   private hpBar!: Phaser.GameObjects.Graphics;
   private overlay?: Phaser.GameObjects.Container;
+  private countdown!: Phaser.GameObjects.Text;
+  private countdownSub!: Phaser.GameObjects.Text;
+  private lastCount = -1;
 
   constructor() {
     super('Game');
@@ -123,7 +129,7 @@ export class GameScene extends Phaser.Scene {
     this.totalWaves = this.mode === 'campaign' ? 2 + Math.ceil(this.level / 2) : Infinity;
     this.spawnQueue = [];
     this.waveState = 'break';
-    this.breakTimer = 5;
+    this.breakTimer = FIRST_BREAK;
     this.coinsEarned = 0;
     this.score = 0;
     this.kills = 0;
@@ -153,7 +159,15 @@ export class GameScene extends Phaser.Scene {
     bg.fillGradientStyle(0x3a2766, 0x3a2766, 0x1d1236, 0x1d1236, 1);
     bg.fillRect(0, BATTLE_BOTTOM, 720, 1280 - BATTLE_BOTTOM);
     bg.lineStyle(6, INK_COLOR, 1).lineBetween(0, BATTLE_BOTTOM, 720, BATTLE_BOTTOM);
-    panel(this, 360, BOARD_Y + (ROWS * CELL) / 2, COLS * CELL + 24, ROWS * CELL + 24, 0x24173f);
+    const frameC = [0x9c6b3c, 0x8e9aa6, 0x607d8b, 0x3a2f7a][this.eraIndex];
+    panel(this, 360, BOARD_Y + (ROWS * CELL) / 2, COLS * CELL + 44, ROWS * CELL + 44, frameC);
+    const inner = this.add.graphics();
+    const ip = squircle(BOARD_X - 6, BOARD_Y - 6, COLS * CELL + 12, ROWS * CELL + 12, 18, 1, 77);
+    fillSmooth(inner, ip, 0x24173f);
+    strokeSmooth(inner, ip, 5);
+    // remaches / luces en las esquinas
+    for (const [cx, cy] of [[BOARD_X - 12, BOARD_Y - 12], [BOARD_X + COLS * CELL + 12, BOARD_Y - 12], [BOARD_X - 12, BOARD_Y + ROWS * CELL + 12], [BOARD_X + COLS * CELL + 12, BOARD_Y + ROWS * CELL + 12]])
+      ball(inner, cx, cy, 9, this.eraIndex === 3 ? 0x00e5ff : 0xffd23f, 3.5);
     const grid = this.add.graphics();
     for (let r = 0; r < ROWS; r++)
       for (let c = 0; c < COLS; c++) {
@@ -180,6 +194,9 @@ export class GameScene extends Phaser.Scene {
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => this.endDrag(p));
 
     this.buildHud();
+    this.countdownSub = txt(this, 360, 200, '', 30, '#ffffff', 7).setDepth(960).setVisible(false);
+    this.countdown = txt(this, 360, 262, '', 84, '#ffd23f', 14).setDepth(960).setVisible(false);
+    this.lastCount = -1;
     this.refillPieces();
 
     const intro = this.mode === 'campaign' ? `${this.era.name}\nNivel ${this.level}` : `${this.era.name}\nSupervivencia`;
@@ -195,7 +212,8 @@ export class GameScene extends Phaser.Scene {
     const g = this.add.graphics().setDepth(950);
     g.fillStyle(0x2b1d4a, 1).fillRect(0, 0, 720, HUD_H);
     g.lineStyle(6, INK_COLOR, 1).lineBetween(0, HUD_H, 720, HUD_H);
-    const pause = button(this, 50, 46, 70, 64, 'II', 0xff8c42, () => this.togglePause(), 32).setDepth(960);
+    const pause = button(this, 50, 46, 72, 64, '', 0xff8c42, () => this.togglePause(), 32, 'pause').setDepth(960);
+    pause.label.setVisible(false);
     void pause;
     this.hudWave = txt(this, 250, 30, '', 26, '#ffffff', 6).setDepth(960);
     this.hudScore = txt(this, 250, 66, '', 22, '#7cf3ff', 5).setDepth(960);
@@ -472,7 +490,7 @@ export class GameScene extends Phaser.Scene {
       maxHp: s.hp * m,
       atk: s.atk * m,
       range: s.range,
-      speed: s.speed * (side === 1 ? 0.9 : 1),
+      speed: s.speed * (side === 1 ? 0.75 : 1),
       cd: s.cd,
       t: 0.3,
       flying: s.flying,
@@ -532,7 +550,7 @@ export class GameScene extends Phaser.Scene {
       this.drawPortalBar();
     }
     this.spawnQueue = this.buildWave();
-    this.spawnInterval = this.mode === 'campaign' ? Math.max(1.0, 2.0 - this.level * 0.12) : Math.max(0.6, 2.0 - this.wave * 0.08);
+    this.spawnInterval = this.mode === 'campaign' ? Math.max(1.4, 2.7 - this.level * 0.12) : Math.max(0.8, 2.7 - this.wave * 0.08);
     this.spawnTimer = 0;
     this.waveState = 'spawning';
     const label = this.mode === 'campaign' && this.wave === this.totalWaves ? '¡ÚLTIMA OLEADA!' : `OLEADA ${this.wave}`;
@@ -549,14 +567,27 @@ export class GameScene extends Phaser.Scene {
     if (this.baseHp <= 0) this.finish(false);
   }
 
+  private nearestHittable(u: Unit): Unit | null {
+    let best: Unit | null = null;
+    let bestD = Infinity;
+    for (const o of this.units) {
+      if (!o.alive || o.side === u.side || (o.flying && !u.hitsAir)) continue;
+      const d = Math.abs(o.x - u.x);
+      if (d < bestD) {
+        best = o;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
   private findTarget(u: Unit): Unit | null {
     let best: Unit | null = null;
     let bestD = Infinity;
     for (const o of this.units) {
       if (!o.alive || o.side === u.side) continue;
       if (o.flying && !u.hitsAir) continue;
-      const dx = (o.x - u.x) * (u.side === 0 ? 1 : -1);
-      if (dx < -20) continue; // ya lo rebasó
+      // también se puede atacar a quien ya pasó por debajo/detrás
       const d = Math.abs(o.x - u.x);
       if (d <= u.range + (o.kind === 'heavy' ? 20 : 0) && d < bestD) {
         best = o;
@@ -660,7 +691,7 @@ export class GameScene extends Phaser.Scene {
     } else {
       // supervivencia: se salta a la siguiente oleada y el portal renace más fuerte
       this.waveState = 'break';
-      this.breakTimer = 4;
+      this.breakTimer = WAVE_BREAK;
       this.time.delayedCall(3000, () => {
         if (this.over) return;
         this.resetPortal();
@@ -705,7 +736,23 @@ export class GameScene extends Phaser.Scene {
     // Oleadas
     if (this.waveState === 'break') {
       this.breakTimer -= dt;
-      if (this.breakTimer <= 0) this.startWave();
+      const n = Math.ceil(this.breakTimer);
+      const show = this.breakTimer > 0 && !this.portalDown && (this.wave === 0 ? this.breakTimer < FIRST_BREAK - 2 : true);
+      this.countdown.setVisible(show);
+      this.countdownSub.setVisible(show);
+      if (show && n !== this.lastCount) {
+        this.lastCount = n;
+        this.countdownSub.setText(this.wave === 0 ? '¡ARMA TU EJÉRCITO! OLEADA EN' : `OLEADA ${this.wave + 1} EN`);
+        this.countdown.setText(`${n}`).setScale(1.5);
+        this.tweens.add({ targets: this.countdown, scale: 1, duration: 300, ease: 'Back.Out' });
+        if (n <= 3) this.countdown.setColor('#ff6b6b');
+        else this.countdown.setColor('#ffd23f');
+      }
+      if (this.breakTimer <= 0) {
+        this.countdown.setVisible(false);
+        this.countdownSub.setVisible(false);
+        this.startWave();
+      }
     } else if (this.waveState === 'spawning') {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0 && this.spawnQueue.length && !this.portalDown) {
@@ -719,7 +766,7 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       this.waveState = 'break';
-      this.breakTimer = 4;
+      this.breakTimer = WAVE_BREAK;
       if (this.mode === 'survival') this.score += 50 * this.wave;
       popText(this, 360, 260, '¡OLEADA SUPERADA!', '#4ee06b', 44);
     }
@@ -733,17 +780,28 @@ export class GameScene extends Phaser.Scene {
       let attackingBase = false;
       if (!target && u.side === 1 && u.x - BASE_X <= u.range + 40) attackingBase = true;
       // al llegar a la orilla, las unidades del jugador golpean el portal enemigo
-      if (!target && u.side === 0 && !this.portalDown && PORTAL_X - u.x <= u.range + 45) attackingBase = true;
+      // (pero si un enemigo se les coló hacia la base, primero van por él)
+      const sneaky = !target && u.side === 0 ? this.nearestHittable(u) : null;
+      const defend = !!sneaky && sneaky.x < u.x - 10;
+      if (!target && u.side === 0 && !defend && !this.portalDown && PORTAL_X - u.x <= u.range + 45) attackingBase = true;
       if (target || attackingBase) {
         if (u.t <= 0) {
           u.t = u.cd;
           this.attack(u, target);
         }
         u.spr.y = u.baseY + (u.flying ? Math.sin(u.phase * 4) * 5 : 0);
+        if (u.side === 0 && target) u.spr.setFlipX(target.x < u.x);
+        else if (u.side === 0) u.spr.setFlipX(false);
       } else {
-        const dir = u.side === 0 ? 1 : -1;
+        let dir = u.side === 0 ? 1 : -1;
+        if (u.side === 0) {
+          // perseguir al enemigo más cercano que pueda golpear (aunque se haya pasado)
+          const chase = this.nearestHittable(u);
+          if (chase && chase.x < u.x - 10) dir = -1;
+          u.spr.setFlipX(dir < 0);
+        }
         u.x += dir * u.speed * dt;
-        if (u.side === 0) u.x = Math.min(u.x, PLAYER_MAX_X - (u.flying ? 0 : 30));
+        if (u.side === 0) u.x = Phaser.Math.Clamp(u.x, BASE_X + 20, PLAYER_MAX_X - (u.flying ? 0 : 30));
         u.spr.y = u.baseY - (u.flying ? Math.sin(u.phase * 4) * 8 : Math.abs(Math.sin(u.phase * 9)) * 7);
       }
       u.spr.x = u.x;
@@ -773,7 +831,7 @@ export class GameScene extends Phaser.Scene {
       this.overlay.add([dim, panel(this, 360, 600, 520, 460)]);
       this.overlay.add(txt(this, 360, 450, 'PAUSA', 64, '#ffd23f', 12));
       this.overlay.add(button(this, 360, 580, 380, 96, 'CONTINUAR', 0x4ee06b, () => this.togglePause(), 38));
-      this.overlay.add(button(this, 360, 710, 380, 96, 'SALIR', 0xff4d5e, () => this.scene.start('Menu'), 38));
+      this.overlay.add(button(this, 360, 710, 380, 96, 'SALIR', 0xff4d5e, () => this.scene.start(this.mode === 'campaign' ? 'Campaign' : 'Survival'), 38, 'home'));
     } else {
       this.tweens.resumeAll();
       this.time.paused = false;
@@ -856,7 +914,7 @@ export class GameScene extends Phaser.Scene {
           this.scene.start('Game', { eraIndex: this.eraIndex, mode: this.mode, level: this.level }), 38),
       );
     }
-    o.add(button(this, 360, 870, 420, 96, 'MENÚ', 0x3fa9ff, () => this.scene.start('Menu'), 38));
+    o.add(button(this, 360, 870, 420, 96, 'MENÚ', 0x3fa9ff, () => this.scene.start(this.mode === 'campaign' ? 'Campaign' : 'Survival'), 38, 'home'));
   }
 }
 
