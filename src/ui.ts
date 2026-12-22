@@ -188,3 +188,18 @@ export function audioToggles(scene: Phaser.Scene, x: number, y: number, depth = 
   };
   return [make(x, 'ic_music', () => audio.musicOn, () => audio.toggleMusic()), make(x + 84, 'ic_sound', () => audio.sfxOn, () => audio.toggleSfx())];
 }
+
+/** Ventana de premio con el objeto dando saltos y las monedas ganadas. */
+export function rewardPopup(scene: Phaser.Scene, title: string, ic: string, coins: number, note: string, onClose: () => void) {
+  const c = scene.add.container(0, 0).setDepth(3000);
+  const dim = scene.add.rectangle(360, 640, 720, 1280, 0x0b0826, 0.75).setInteractive();
+  const rb = ribbon(scene, 360, 390, 560, title, 'orange', 48);
+  const im = icon(scene, 360, 580, ic, 230);
+  c.add([dim, rays(scene, 360, 580, 1000, 0xffe27a, 0.6), panel(scene, 360, 640, 540, 520, 'purple'), rb.g, rb.t, im]);
+  c.add([icon(scene, 280, 744, 'ic_coin', 84), txt(scene, 390, 744, `+${coins}`, 58, '#ffe27a', 10), fit(txt(scene, 360, 812, note, 26, '#ffffff', 6), 460)]);
+  c.add(button(scene, 360, 910, 320, 116, '¡GENIAL!', 'green', () => (c.destroy(), onClose()), 46));
+  scene.tweens.add({ targets: im, angle: { from: -7, to: 7 }, yoyo: true, repeat: -1, duration: 260 });
+  audio.upgrade();
+  confetti(scene, 360, 560, 40, 3100);
+  return c;
+}

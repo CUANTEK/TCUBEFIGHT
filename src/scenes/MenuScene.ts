@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
-import { ERAS, KINDS, loadSave, playerLevel, xpForLevel } from '../data';
+import { CHEST_GOAL, ERAS, KINDS, chestCoins, claimDaily, dailyReady, loadSave, playerLevel, upgradeCost, writeSave, xpForLevel } from '../data';
 import { audio } from '../audio';
 import { unitSprite } from '../game/Units';
-import { audioToggles, bar, button, fit, icon, menuBackdrop, pill, pulse, rays, txt } from '../ui';
+import { audioToggles, bar, button, fit, icon, menuBackdrop, pill, popText, pulse, rays, rewardPopup, txt } from '../ui';
 
 /** Portada: logo, el ejército de la época marchando y un gran botón JUGAR. */
 export class MenuScene extends Phaser.Scene {
@@ -45,8 +45,46 @@ export class MenuScene extends Phaser.Scene {
     march(408, 912, 'archer', 'p');
     march(610, 906, 'heavy', 'e');
 
+    // Cofre (se llena jugando) y regalo diario
+    const badge = (x: number, y: number) => {
+      const b = this.add.image(x, y, 'round_red').setDisplaySize(40, 42);
+      const t = txt(this, x, y - 2, '!', 28, '#ffffff', 5);
+      this.tweens.add({ targets: [b, t], y: '-=8', yoyo: true, repeat: -1, duration: 320 });
+    };
+    const chestReady = save.chest >= CHEST_GOAL;
+    const chest = icon(this, 92, 620, 'ic_chest', 128).setInteractive({ useHandCursor: true });
+    pill(this, 92, 696, 116, 44);
+    txt(this, 92, 696, chestReady ? '¡ABRIR!' : `${save.chest}/${CHEST_GOAL}`, 24, chestReady ? '#a4f58a' : '#ffffff', 5);
+    if (chestReady) badge(144, 574);
+    chest.on('pointerup', () => {
+      const sv = loadSave();
+      if (sv.chest < CHEST_GOAL) {
+        popText(this, 360, 740, `Juega partidas para llenar el cofre (${sv.chest}/${CHEST_GOAL})`, '#ffe27a', 28);
+        return;
+      }
+      const coins = chestCoins(sv);
+      sv.chest -= CHEST_GOAL;
+      sv.coins += coins;
+      writeSave(sv);
+      rewardPopup(this, '¡COFRE ABIERTO!', 'ic_chest', coins, 'Sigue jugando para llenar el próximo', () => this.scene.restart());
+    });
+    const gift = icon(this, 628, 620, 'ic_gift', 112).setInteractive({ useHandCursor: true });
+    const canGift = dailyReady(save);
+    pill(this, 628, 696, 124, 44);
+    txt(this, 628, 696, canGift ? '¡GRATIS!' : 'MAÑANA', 23, canGift ? '#a4f58a' : '#ffffff', 5);
+    if (canGift) badge(676, 574);
+    else gift.setAlpha(0.6);
+    gift.on('pointerup', () => {
+      const sv = loadSave();
+      if (!dailyReady(sv)) return;
+      const { coins, day } = claimDaily(sv);
+      writeSave(sv);
+      rewardPopup(this, 'REGALO DIARIO', 'ic_gift', coins, `Día ${day} de 7 · ¡vuelve mañana por más!`, () => this.scene.restart());
+    });
+
     pulse(this, button(this, 360, 1056, 470, 136, 'JUGAR', 'green', () => this.scene.start('Mode'), 70, 'g_play'));
     button(this, 360, 1194, 380, 104, 'MEJORAS', 'orange', () => this.scene.start('Shop'), 42, 'ic_hammer');
+    if (KINDS.some((k) => save.coins >= upgradeCost(save.unitLevels[k]))) badge(536, 1150);
     const [, s] = audioToggles(this, 84, 1194);
     s.x = 636;
   }

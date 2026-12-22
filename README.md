@@ -38,3 +38,8 @@ npm run android:open
 - `tools/arte/`: scripts con los que se generaron los recursos (requieren los paquetes citados en `CREDITOS.md`).
 - Pintura: tocar una pieza sin arrastrarla cambia su color; se empieza con 3 y se gana con combos y oleadas.
 - `src/scenes/`: Menú, Juego, Mejoras.
+
+## Medir la dificultad
+
+Con `npm run build` y `npx vite preview --port 4173` en marcha, `node tools/simular.cjs "0,campaign,3,1;2,survival,1,4" 8`
+juega solo 8 partidas de cada caso (época, modo, nivel, mejoras; requiere Playwright). Los valores se ajustan en `DIFFICULTY` (`src/data.ts`).

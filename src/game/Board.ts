@@ -61,6 +61,19 @@ export function randomPiece(): Piece {
   return { cells: shape.cells, kind, w, h };
 }
 
+/** Pieza al azar que ayuda un poco: siempre cabe si algo cabe y a veces completa una línea. */
+export function helpfulPiece(board: Board, luck: number): Piece {
+  let fallback: Piece | null = null;
+  const wantClear = Math.random() < luck;
+  for (let i = 0; i < 14; i++) {
+    const p = randomPiece();
+    if (!board.fitsAnywhere(p)) continue;
+    if (!wantClear || board.canClearWith(p)) return p;
+    fallback ??= p;
+  }
+  return fallback ?? randomPiece();
+}
+
 export interface ClearResult {
   lines: number;
   cells: { r: number; c: number; kind: UnitKind }[];
@@ -112,6 +125,25 @@ export class Board {
     for (const c of fullCols) for (let r = 0; r < ROWS; r++) add(r, c);
     for (const cell of cells) this.grid[cell.r][cell.c] = null;
     return { lines: fullRows.length + fullCols.length, cells };
+  }
+
+  /** ¿Hay algún lugar donde esta pieza complete una fila o columna? */
+  canClearWith(p: Piece): boolean {
+    for (let r = 0; r <= ROWS - p.h; r++)
+      for (let c = 0; c <= COLS - p.w; c++) {
+        if (!this.canPlace(p, r, c)) continue;
+        const has = (a: number, b: number) => this.grid[a][b] !== null || p.cells.some(([x, y]) => x + r === a && y + c === b);
+        for (let i = 0; i < ROWS; i++) {
+          let row = true;
+          let col = true;
+          for (let j = 0; j < COLS; j++) {
+            row &&= has(i, j);
+            col &&= has(j, i);
+          }
+          if (row || col) return true;
+        }
+      }
+    return false;
   }
 
   fitsAnywhere(p: Piece): boolean {

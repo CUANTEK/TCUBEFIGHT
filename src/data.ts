@@ -77,6 +77,9 @@ export interface SaveData {
   progress: Record<string, number>; // niveles completados por época
   survival: Record<string, { waves: number; score: number }>;
   stars: Record<string, number[]>; // mejores estrellas por nivel
+  chest: number; // puntos acumulados para abrir el cofre
+  lastDaily: string; // fecha local del último regalo (AAAA-MM-DD)
+  dailyStreak: number;
 }
 
 const SAVE_KEY = 'tcubefight-save-v1';
@@ -89,6 +92,9 @@ export function defaultSave(): SaveData {
     progress: {},
     survival: {},
     stars: {},
+    chest: 0,
+    lastDaily: '',
+    dailyStreak: 0,
   };
 }
 
@@ -126,6 +132,34 @@ export function eraUnlocked(save: SaveData, eraIndex: number): boolean {
   if (eraIndex === 0) return true;
   return (save.progress[ERAS[eraIndex - 1].id] ?? 0) >= LEVELS_PER_ERA;
 }
+
+// ---------- Premios ----------
+export const CHEST_GOAL = 5; // victoria = 2 puntos, cualquier otra partida = 1
+export const chestCoins = (save: SaveData) => 60 + 12 * playerLevel(save.xp) + Math.floor(Math.random() * 60);
+export const levelUpCoins = (lvl: number) => 20 + 10 * lvl;
+
+const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+export const dailyReady = (save: SaveData) => save.lastDaily < dayKey(new Date());
+
+/** Cobra el regalo diario: crece durante 7 días seguidos y se reinicia si se falta uno. */
+export function claimDaily(save: SaveData): { coins: number; day: number } {
+  const y = new Date();
+  y.setDate(y.getDate() - 1);
+  save.dailyStreak = save.lastDaily === dayKey(y) ? (save.dailyStreak % 7) + 1 : 1;
+  save.lastDaily = dayKey(new Date());
+  const coins = [40, 55, 70, 90, 110, 140, 250][save.dailyStreak - 1];
+  save.coins += coins;
+  return { coins, day: save.dailyStreak };
+}
+
+/** Dificultad de campaña, ajustada con partidas simuladas. */
+export const DIFFICULTY = {
+  waves: [2, 3, 3, 4, 3],
+  eraPower: [0.8, 0.98, 1.16, 1.34],
+  levelPower: 0.06,
+  wavePower: 0.04,
+};
 
 /** Multiplicador de poder por época (unidades y enemigos crecen juntos). */
 export function eraMult(eraIndex: number): number {
