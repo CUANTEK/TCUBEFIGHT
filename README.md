@@ -3,7 +3,7 @@
 Juego vertical (móvil primero, también PC) estilo cartoon: puzzle tipo **Block Blast** abajo + **defensa contra hordas** arriba.
 
 ## Cómo se juega
-- Arrastra una de las 3 piezas al tablero 8x8. Filas y columnas completas explotan.
+- Arrastra una de las 3 piezas al tablero 6x6. Filas y columnas completas explotan.
 - Cada bloque explotado carga el medidor de su color; con 4 cargas sale una unidad:
   - Rojo = tierra · Azul = distancia · Verde = voladora · Amarillo = pesada.
 - Combo (2+ líneas a la vez) = unidades **élite**.

@@ -27,10 +27,10 @@ export interface UnitStats {
 }
 
 export const BASE_STATS: Record<UnitKind, UnitStats> = {
-  infantry: { hp: 60, atk: 10, range: 34, speed: 55, cd: 0.8, flying: false, hitsAir: false },
+  infantry: { hp: 60, atk: 10, range: 46, speed: 55, cd: 0.8, flying: false, hitsAir: false },
   archer: { hp: 34, atk: 8, range: 190, speed: 42, cd: 1.0, flying: false, hitsAir: true },
   flyer: { hp: 30, atk: 7, range: 70, speed: 85, cd: 0.7, flying: true, hitsAir: true },
-  heavy: { hp: 170, atk: 22, range: 40, speed: 26, cd: 1.6, flying: false, hitsAir: false },
+  heavy: { hp: 170, atk: 22, range: 54, speed: 26, cd: 1.6, flying: false, hitsAir: false },
 };
 
 export interface Era {

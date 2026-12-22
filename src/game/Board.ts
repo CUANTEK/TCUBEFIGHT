@@ -1,7 +1,7 @@
 import { KINDS, UnitKind } from '../data';
 
-export const COLS = 8;
-export const ROWS = 8;
+export const COLS = 6;
+export const ROWS = 6;
 
 export type Cell = [number, number]; // [fila, columna]
 
@@ -19,12 +19,9 @@ const RAW_SHAPES: { cells: Cell[]; weight: number }[] = [
   { cells: [[0, 0], [1, 0]], weight: 3 },
   { cells: [[0, 0], [0, 1], [0, 2]], weight: 3 },
   { cells: [[0, 0], [1, 0], [2, 0]], weight: 3 },
-  { cells: [[0, 0], [0, 1], [0, 2], [0, 3]], weight: 2 },
-  { cells: [[0, 0], [1, 0], [2, 0], [3, 0]], weight: 2 },
-  { cells: [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]], weight: 1 },
-  { cells: [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]], weight: 1 },
+  { cells: [[0, 0], [0, 1], [0, 2], [0, 3]], weight: 1 },
+  { cells: [[0, 0], [1, 0], [2, 0], [3, 0]], weight: 1 },
   { cells: [[0, 0], [0, 1], [1, 0], [1, 1]], weight: 3 },
-  { cells: [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2], [2, 0], [2, 1], [2, 2]], weight: 1 },
   // L pequeñas
   { cells: [[0, 0], [1, 0], [1, 1]], weight: 2 },
   { cells: [[0, 1], [1, 0], [1, 1]], weight: 2 },

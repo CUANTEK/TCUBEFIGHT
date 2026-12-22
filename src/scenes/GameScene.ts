@@ -45,28 +45,33 @@ interface Unit {
 }
 
 // --- Distribución de pantalla (720x1280 vertical) ---
-const GROUND_Y = 470;
-const BATTLE_BOTTOM = 548;
+const GROUND_Y = 594;
+const BATTLE_BOTTOM = 688;
+const ZOOM = 1.25; // tamaño de personajes, base y portal en la batalla
+const FLY_H = 185;
 const BASE_X = 70;
 const PORTAL_X = 650;
 const FIRST_BREAK = 12; // segundos para armar unidades antes de la 1a oleada
 const WAVE_BREAK = 7;
-const SWIRL_SX = 0.43;
-const SWIRL_SY = 0.62;
+const SWIRL_SX = 0.43 * ZOOM;
+const SWIRL_SY = 0.62 * ZOOM;
+const PORTAL_SC = 0.92 * ZOOM;
 const PLAYER_MAX_X = PORTAL_X - 40; // donde se frenan al llegar al portal
-const METER_Y = 578;
-const CELL = 60;
+const CARD_X = 55; // tarjetas de tropas, a la izquierda del tablero
+const cardY = (i: number) => 758 + i * 118;
+const SIDE_X = 665; // pintura, poder y racha, a la derecha
+const CELL = 70;
 const BS = CELL / 64; // escala de los bloques (textura de 64)
 const BOARD_X = (720 - COLS * CELL) / 2;
-const BOARD_Y = 648;
-const TRAY_Y = 1222;
+const BOARD_Y = 727;
+const TRAY_Y = 1230;
 const TRAY_XS = [128, 360, 592];
 const ENERGY_PER_UNIT = 4;
 const PAINT_START = 3;
 const PAINT_MAX = 5;
 const ARMY_MAX = 14; // tropas propias a la vez en el campo
 const POWER_CELLS = 60; // celdas limpiadas para cargar el poder
-const POWER_XY = [678, 806] as const;
+const POWER_XY = [SIDE_X, 880] as const;
 const STREAK_GRACE = 3; // piezas sin limpiar que aguanta la racha
 const POWERS: Record<string, [string, string]> = {
   piedra: ['ic_rock', '¡LLUVIA DE ROCAS!'],
@@ -74,8 +79,7 @@ const POWERS: Record<string, [string, string]> = {
   actualidad: ['ic_rocket', '¡BOMBARDEO!'],
   futuro: ['ic_bolt', '¡RAYO ORBITAL!'],
 };
-const trayScale = (p: Piece) => Math.min(0.55, 94 / (p.h * CELL), 180 / (p.w * CELL));
-const meterX = (i: number) => 94 + i * 177;
+const trayScale = (p: Piece) => Math.min(0.66, 82 / (p.h * CELL), 190 / (p.w * CELL));
 
 /** Qué lanza cada unidad a distancia: textura, tamaño y tinte. */
 const SHOTS: Record<string, [string, number, number?]> = {
@@ -116,6 +120,11 @@ export class GameScene extends Phaser.Scene {
   private sinceClear = 0;
   private streakView!: Phaser.GameObjects.Container;
   private streakT!: Phaser.GameObjects.Text;
+  private cardSpr: Phaser.GameObjects.Sprite[] = [];
+  private danger!: Phaser.GameObjects.Rectangle;
+  private nextWave: UnitKind[] = [];
+  private preview?: Phaser.GameObjects.Container;
+  private dmgTexts = 0;
   private boss: Unit | null = null;
   private bossPending = false;
   private bossBar?: Phaser.GameObjects.Container;
@@ -192,6 +201,8 @@ export class GameScene extends Phaser.Scene {
     this.boss = null;
     this.bossBar = undefined;
     this.hint = undefined;
+    this.preview = undefined;
+    this.dmgTexts = 0;
     // el jefe protege el portal en el último nivel de cada época
     this.bossPending = this.mode === 'campaign' && this.level === LEVELS_PER_ERA;
     cachedSave = null;
@@ -203,47 +214,54 @@ export class GameScene extends Phaser.Scene {
     this.add.image(360, BATTLE_BOTTOM, `battle_${this.era.id}`).setOrigin(0.5, 1).setScale(BATTLE_BOTTOM / 678);
     const swirl = this.add.image(0, 0, `swirl_${this.era.id}`);
     this.tweens.add({ targets: swirl, angle: -360, duration: 2600, repeat: -1 });
-    this.portalSwirl = this.add.container(PORTAL_X + 14, GROUND_Y - 92, [swirl]).setScale(SWIRL_SX, SWIRL_SY);
+    this.portalSwirl = this.add.container(PORTAL_X + 14, GROUND_Y - 92 * ZOOM, [swirl]).setScale(SWIRL_SX, SWIRL_SY);
     this.portalImg = this.add.image(PORTAL_X + 14, GROUND_Y + 14, `portal_${this.era.id}`).setOrigin(0.5, 1);
     this.portalBar = this.add.graphics().setDepth(940);
     this.resetPortal();
-    this.baseImg = this.add.image(BASE_X - 2, GROUND_Y + 12, `base_${this.era.id}`).setOrigin(0.5, 1).setScale(0.86);
-    this.baseImg.setDepth(GROUND_Y - 20);
+    this.baseImg = this.add.image(BASE_X - 2, GROUND_Y + 12, `base_${this.era.id}`).setOrigin(0.5, 1).setScale(0.86 * ZOOM);
+    this.baseImg.setDepth(GROUND_Y - 60);
+    this.buildAmbient();
+    this.danger = this.add.rectangle(360, BATTLE_BOTTOM / 2, 700, BATTLE_BOTTOM - 20).setStrokeStyle(22, 0xff2d3d).setDepth(935).setVisible(false);
+    this.tweens.add({ targets: this.danger, alpha: { from: 0.15, to: 0.75 }, yoyo: true, repeat: -1, duration: 420 });
     this.fx = this.add.graphics().setDepth(900);
 
     // Zona inferior (tablero con marco de la época)
     this.add.image(360, BATTLE_BOTTOM, `under_${this.era.id}`).setOrigin(0.5, 0);
     this.add.rectangle(360, BATTLE_BOTTOM, 720, 7, INK);
-    this.add.image(360, BOARD_Y + (ROWS * CELL) / 2, `board_${this.era.id}`).setScale(BS);
+    this.add.image(360, BOARD_Y + (ROWS * CELL) / 2, `board_${this.era.id}`).setScale((COLS * CELL) / 512);
     this.cellImgs = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
 
-    // Medidores de energía por tipo
-    this.meterG = this.add.graphics();
+    // Tarjetas de tropas: se llenan con los cubos de su color
     KINDS.forEach((k, i) => {
-      pill(this, meterX(i), METER_Y, 170, 50);
-      const u = unitSprite(this, meterX(i) - 54, METER_Y + 24, this.era.id, k, 'p', k === 'heavy' ? 0.42 : 0.66).stop();
+      const card = this.add.graphics({ x: CARD_X, y: cardY(i) });
+      card.fillStyle(INK, 1).fillRoundedRect(-50, -54, 100, 108, 20);
+      card.fillStyle(KIND_COLORS[k], 1).fillRoundedRect(-45, -49, 90, 98, 16);
+      card.fillStyle(0x1d1b4a, 0.82).fillRoundedRect(-39, -43, 78, 86, 12);
+      card.fillStyle(KIND_COLORS[k], 0.35).fillEllipse(0, 14, 62, 18);
+      const u = unitSprite(this, CARD_X, cardY(i) + 20, this.era.id, k, 'p', k === 'heavy' ? 0.52 : 0.82).stop();
       u.setFrame(2);
+      this.cardSpr[i] = u;
     });
-    this.children.bringToTop(this.meterG);
+    this.meterG = this.add.graphics();
     this.drawMeters();
 
     // Bandeja
     for (let i = 0; i < 3; i++) {
-      this.add.image(TRAY_XS[i], TRAY_Y, 'slot').setDisplaySize(220, 110);
-      const z = this.add.zone(TRAY_XS[i], TRAY_Y, 226, 116).setInteractive({ useHandCursor: true });
+      this.add.image(TRAY_XS[i], TRAY_Y, 'slot').setDisplaySize(224, 96);
+      const z = this.add.zone(TRAY_XS[i], TRAY_Y, 232, 104).setInteractive({ useHandCursor: true });
       z.on('pointerdown', (p: Phaser.Input.Pointer) => this.startDrag(i, p));
     }
     // Pintura: tocar una pieza (sin arrastrar) cambia su color
-    this.paintBtn = roundButton(this, 678, 704, 72, 'purple', 'ic_palette', () => popText(this, 360, 1130, 'Toca una pieza para cambiar su color', '#ffe27a', 28)).setDepth(20);
-    this.paintBtn.add((this.paintT = txt(this, 22, 26, '', 28, '#ffffff', 7)));
+    this.paintBtn = roundButton(this, SIDE_X, 748, 84, 'purple', 'ic_palette', () => popText(this, 360, 1130, 'Toca una pieza para cambiar su color', '#ffe27a', 28)).setDepth(20);
+    this.paintBtn.add((this.paintT = txt(this, 28, 30, '', 30, '#ffffff', 7)));
     this.drawPaint();
     // Poder especial de la época
-    this.powerBtn = roundButton(this, POWER_XY[0], POWER_XY[1], 72, 'gray', POWERS[this.era.id][0], () => this.castPower()).setDepth(20);
+    this.powerBtn = roundButton(this, POWER_XY[0], POWER_XY[1], 100, 'gray', POWERS[this.era.id][0], () => this.castPower()).setDepth(20);
     this.powerG = this.add.graphics().setDepth(21);
     this.drawPower();
     // Racha
     this.streakT = txt(this, 0, 30, '', 30, '#ffe27a', 7);
-    this.streakView = this.add.container(42, 706, [icon(this, 0, -8, 'ic_fire', 66), this.streakT]).setDepth(20).setVisible(false);
+    this.streakView = this.add.container(SIDE_X, 1010, [icon(this, 0, -8, 'ic_fire', 66), this.streakT]).setDepth(20).setVisible(false);
     this.ghost = this.add.container(0, 0).setDepth(50).setVisible(false);
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.moveDrag(p));
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => this.endDrag(p));
@@ -253,9 +271,10 @@ export class GameScene extends Phaser.Scene {
     this.countdown = txt(this, 360, 262, '', 84, '#ffd23f', 14).setDepth(960).setVisible(false);
     this.lastCount = -1;
     this.refillPieces();
+    this.showPreview();
     if (this.mode === 'campaign' && this.level === 1 && this.eraIndex === 0 && !loadSaveCached().xp) {
       this.breakTimer += 8;
-      this.hint = txt(this, 360, 150, 'Arrastra una pieza al tablero', 32, '#ffffff', 8).setDepth(970);
+      this.hint = txt(this, 360, 420, 'Arrastra una pieza al tablero', 32, '#ffffff', 8).setDepth(970);
       this.tweens.add({ targets: this.hint, scale: 1.05, yoyo: true, repeat: -1, duration: 450 });
     }
 
@@ -292,6 +311,7 @@ export class GameScene extends Phaser.Scene {
     const pct = Math.max(0, this.baseHp / BASE_MAX_HP);
     this.hpBar.fill.setTexture(pct > 0.35 ? 'bar_green' : 'bar_red');
     this.hpBar.set(pct);
+    this.danger.setVisible(pct > 0 && pct <= 0.35);
     this.hpT.setText(`${Math.max(0, Math.ceil(this.baseHp))}`);
   }
 
@@ -331,11 +351,12 @@ export class GameScene extends Phaser.Scene {
     g.clear();
     KINDS.forEach((k, i) => {
       for (let p = 0; p < ENERGY_PER_UNIT; p++) {
-        const px = meterX(i) - 22 + p * 24;
+        const px = CARD_X - 39 + p * 20;
+        const y = cardY(i) + 23;
         const on = p < this.energy[k];
-        g.fillStyle(INK, 1).fillRoundedRect(px - 2, METER_Y - 14, 23, 28, 8);
-        g.fillStyle(KIND_COLORS[k], on ? 1 : 0.32).fillRoundedRect(px + 1, METER_Y - 11, 17, 22, 6);
-        g.fillStyle(0xffffff, on ? 0.6 : 0.12).fillRoundedRect(px + 4, METER_Y - 8, 11, 5, 2.5);
+        g.fillStyle(on ? 0xffffff : INK, 1).fillRoundedRect(px, y, 18, 20, 6);
+        g.fillStyle(KIND_COLORS[k], on ? 1 : 0.3).fillRoundedRect(px + 2, y + 2, 14, 16, 5);
+        if (on) g.fillStyle(0xffffff, 0.6).fillRoundedRect(px + 4, y + 4, 9, 4, 2);
       }
     });
   }
@@ -504,7 +525,7 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: this.streakView, scale: { from: 1.5, to: 1 }, duration: 300, ease: 'Back.Out' });
     this.coinsEarned += this.streak;
     if (this.streak % 3 === 0) {
-      popText(this, 360, BOARD_Y + 370, `¡RACHA x${this.streak}! Élite gratis`, '#ffb05a', 40);
+      popText(this, 360, BOARD_Y + 350, `¡RACHA x${this.streak}! Élite gratis`, '#ffb05a', 40);
       this.time.delayedCall(700, () => this.spawnPlayer(Phaser.Utils.Array.GetRandom(KINDS), true));
     }
   }
@@ -516,10 +537,10 @@ export class GameScene extends Phaser.Scene {
     g.clear();
     this.powerBtn.bg.setTexture(ready ? 'round_red' : 'round_gray');
     if (!ready) {
-      g.lineStyle(9, INK, 1).strokeCircle(POWER_XY[0], POWER_XY[1], 37);
+      g.lineStyle(9, INK, 1).strokeCircle(POWER_XY[0], POWER_XY[1], 52);
       if (this.power > 0) {
         g.lineStyle(6, 0xffb02e, 1).beginPath();
-        g.arc(POWER_XY[0], POWER_XY[1], 37, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * this.power);
+        g.arc(POWER_XY[0], POWER_XY[1], 52, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * this.power);
         g.strokePath();
       }
     }
@@ -589,7 +610,7 @@ export class GameScene extends Phaser.Scene {
     u.spr.setData({ sc, bodyH: (u.spr.getData('bodyH') as number) * 1.45 });
     this.tweens.killTweensOf(u.spr);
     this.tweens.add({ targets: u.spr, scale: sc, duration: 600, ease: 'Back.Out' });
-    u.ring.setScale(1.45);
+    u.ring.setScale(1.45 * ZOOM);
     this.boss = u;
     this.bossPending = false;
     this.bossBar?.destroy();
@@ -639,8 +660,8 @@ export class GameScene extends Phaser.Scene {
             const ki = KINDS.indexOf(cell.kind);
             this.tweens.add({
               targets: img,
-              x: meterX(ki) + 20,
-              y: METER_Y,
+              x: CARD_X,
+              y: cardY(ki) + 30,
               scale: 0.3,
               alpha: 0.6,
               duration: 380,
@@ -720,12 +741,12 @@ export class GameScene extends Phaser.Scene {
   private makeUnit(side: 0 | 1, kind: UnitKind, elite: boolean): Unit {
     const s = BASE_STATS[kind];
     const m = this.unitMult(side, kind) * (elite ? 1.8 : 1);
-    const x = side === 0 ? BASE_X + 30 : PORTAL_X;
-    const baseY = s.flying ? GROUND_Y - 150 + Phaser.Math.Between(-20, 20) : GROUND_Y + Phaser.Math.Between(-6, 14);
-    const spr = unitSprite(this, x, baseY, this.era.id, kind, side === 0 ? 'p' : 'e', elite ? 1.28 : 1).setDepth(baseY);
+    const x = side === 0 ? BASE_X + 30 + Math.random() * 50 : PORTAL_X;
+    const baseY = s.flying ? GROUND_Y - FLY_H + Phaser.Math.Between(-34, 26) : GROUND_Y + Phaser.Math.Between(-40, 26);
+    const spr = unitSprite(this, x, baseY, this.era.id, kind, side === 0 ? 'p' : 'e', (elite ? 1.28 : 1) * ZOOM).setDepth(baseY);
     const sc = spr.getData('sc') as number;
-    const ring = this.add.image(x, GROUND_Y + (baseY > GROUND_Y - 50 ? baseY - GROUND_Y : 0), `ring_${side === 0 ? 'p' : 'e'}`).setDepth(GROUND_Y - 10);
-    ring.setScale((kind === 'heavy' ? 1 : 0.62) * (elite ? 1.25 : 1)).setAlpha(s.flying ? 0.45 : 0.85);
+    const ring = this.add.image(x, GROUND_Y + (baseY > GROUND_Y - 50 ? baseY - GROUND_Y : 0), `ring_${side === 0 ? 'p' : 'e'}`).setDepth(GROUND_Y - 50);
+    ring.setScale(ZOOM * (kind === 'heavy' ? 1 : 0.62) * (elite ? 1.25 : 1)).setAlpha(s.flying ? 0.45 : 0.85);
     spr.setScale(0);
     this.tweens.add({ targets: spr, scale: sc, duration: 300, ease: 'Back.Out' });
     if (elite) spr.setTint(0xffe9a0);
@@ -764,16 +785,30 @@ export class GameScene extends Phaser.Scene {
       popText(this, 250, 250, 'Ejército lleno: ¡tropas curadas!', '#a4f58a', 30);
       return;
     }
+    const ki = KINDS.indexOf(kind);
+    const spr = this.cardSpr[ki];
+    this.tweens.add({ targets: spr, y: cardY(ki) - 4, yoyo: true, duration: 130, ease: 'Quad.Out', onComplete: () => spr.setY(cardY(ki) + 20) });
+    const comet = this.add.image(CARD_X, cardY(ki), 'glow').setTint(KIND_COLORS[kind]).setScale(elite ? 1.3 : 0.9).setDepth(905);
+    const trail = this.add.particles(0, 0, 'glow', { follow: comet, tint: KIND_COLORS[kind], scale: { start: elite ? 0.8 : 0.5, end: 0 }, lifespan: 260, frequency: 16 }).setDepth(904);
+    this.tweens.add({ targets: comet, x: { value: BASE_X + 60, ease: 'Linear' }, y: { value: GROUND_Y - 30, ease: 'Back.In' }, duration: 330, onComplete: () => {
+      comet.destroy();
+      trail.destroy();
+      if (!this.over) this.land(kind, elite);
+    } });
+  }
+
+  private land(kind: UnitKind, elite: boolean) {
     const u = this.makeUnit(0, kind, elite);
     audio.spawn(kind, elite);
+    const dust = this.add.image(u.x, u.ring.y, 'ring_p').setScale(0.4).setDepth(GROUND_Y - 49);
+    this.tweens.add({ targets: dust, scale: elite ? 2.6 : 1.7, alpha: 0, duration: 380, onComplete: () => dust.destroy() });
     if (elite) popText(this, u.x + 40, u.baseY - 90, '¡ÉLITE!', '#ffd23f', 30);
     // destello de invocación
     const s = this.add.image(u.x, u.baseY - 40, 'glow').setScale(0.4).setTint(KIND_COLORS[kind]).setDepth(901);
     this.tweens.add({ targets: s, scale: 1.8, alpha: 0, duration: 420, onComplete: () => s.destroy() });
   }
 
-  private buildWave(): UnitKind[] {
-    const w = this.wave;
+  private buildWave(w: number): UnitKind[] {
     const lv = this.mode === 'campaign' ? this.level : 1 + Math.floor(w / 2);
     const count = this.mode === 'campaign' ? 3 + Math.ceil(this.level / 2) + (w - 1) * 2 : 3 + Math.ceil(w * 1.5);
     const pool: [UnitKind, number][] = [['infantry', 5]];
@@ -804,7 +839,10 @@ export class GameScene extends Phaser.Scene {
       this.portalHp = this.portalMaxHp * ratio;
       this.drawPortalBar();
     }
-    this.spawnQueue = this.buildWave();
+    this.spawnQueue = this.nextWave;
+    const pv = this.preview;
+    this.preview = undefined;
+    if (pv) this.tweens.killTweensOf(pv), pv.destroy();
     this.spawnInterval = this.mode === 'campaign' ? Math.max(1.4, 2.7 - this.level * 0.12) : Math.max(0.8, 2.7 - this.wave * 0.08);
     this.spawnTimer = 0;
     this.waveState = 'spawning';
@@ -855,18 +893,73 @@ export class GameScene extends Phaser.Scene {
     return best;
   }
 
+  private damageText(o: Unit, dmg: number, mine: boolean) {
+    if (this.dmgTexts > 9) return;
+    this.dmgTexts++;
+    const t = txt(this, o.x + Phaser.Math.Between(-16, 16), o.baseY - 85, `${Math.round(dmg)}`, dmg > 30 ? 34 : 25, mine ? '#ffffff' : '#ff9a8a', 6).setDepth(906);
+    this.tweens.add({ targets: t, y: t.y - 46, alpha: 0, duration: 520, ease: 'Cubic.Out', onComplete: () => (t.destroy(), this.dmgTexts--) });
+  }
+
+  /** Partículas de ambiente de cada época. */
+  private buildAmbient() {
+    const A: Record<string, [string, number[], number, number]> = {
+      piedra: ['glow', [0xfff3a0, 0xc8ff9a], 0.16, -12],
+      castillos: ['confetti', [0xffb7d5, 0xffffff], 0.5, 26],
+      actualidad: ['confetti', [0xd9e27a, 0xf0b060], 0.45, 30],
+      futuro: ['glow', [0x6ff0ff, 0xff8af0], 0.2, -34],
+    };
+    const [tex, tint, sc, vy] = A[this.era.id];
+    this.add
+      .particles(0, 0, tex, {
+        x: { min: -20, max: 720 },
+        y: vy > 0 ? { min: 90, max: 420 } : { min: 260, max: BATTLE_BOTTOM - 30 },
+        speedX: { min: 12, max: 40 },
+        speedY: { min: vy * 0.6, max: vy * 1.4 },
+        rotate: { min: 0, max: 360 },
+        scale: { min: sc * 0.5, max: sc },
+        alpha: { values: [0, 0.85, 0.85, 0] },
+        tint,
+        lifespan: 5200,
+        frequency: 260,
+      })
+      .setDepth(GROUND_Y - 70);
+  }
+
+  /** Avisa qué viene en la próxima oleada para poder elegir los colores que convienen. */
+  private showPreview() {
+    this.nextWave = this.buildWave(this.wave + 1);
+    this.preview?.destroy();
+    const kinds = KINDS.filter((k) => this.nextWave.includes(k));
+    const boss = this.mode === 'campaign' ? this.bossPending && this.wave + 1 === this.totalWaves : (this.wave + 1) % 5 === 0;
+    const n = kinds.length + (boss ? 1 : 0);
+    const c = this.add.container(360, 356).setDepth(958);
+    c.add(pill(this, 0, 0, n * 104 + 36, 76));
+    kinds.forEach((k, i) => {
+      const x = (i - (n - 1) / 2) * 104;
+      const u = unitSprite(this, x - 20, 27, this.era.id, k, 'e', k === 'heavy' ? 0.42 : 0.62).stop();
+      u.setFrame(2);
+      c.add([u, txt(this, x + 28, 6, `x${this.nextWave.filter((q) => q === k).length}`, 26, '#ffffff', 6)]);
+    });
+    if (boss) c.add([icon(this, ((n - 1) / 2) * 104, -10, 'ic_crown', 46), txt(this, ((n - 1) / 2) * 104, 22, 'JEFE', 20, '#ff8a8a', 5)]);
+    if (kinds.includes('flyer')) c.add(txt(this, 0, 56, 'Contra voladores: cubos azules y verdes', 22, '#a4f58a', 6));
+    c.setScale(0);
+    this.tweens.add({ targets: c, scale: 1, duration: 320, delay: this.wave ? 1100 : 2000, ease: 'Back.Out' });
+    this.preview = c;
+  }
+
   private attack(u: Unit, target: Unit | null) {
     const key = unitKey(this.era.id, u.kind, u.side === 0 ? 'p' : 'e');
     u.spr.play(`${key}_atk`);
     this.tweens.add({ targets: u.spr, x: u.x + (u.spr.flipX ? -9 : 9), duration: 80, yoyo: true });
     const toPortal = !target && u.side === 0;
     const tx = target ? target.x : toPortal ? PORTAL_X : BASE_X;
-    const ty = target ? target.baseY - 30 : GROUND_Y - (toPortal ? 70 : 50);
+    const ty = target ? target.baseY - 40 : GROUND_Y - (toPortal ? 90 : 65);
     const dmg = u.atk;
     const hit = () => {
       if (target) {
         if (!target.alive) return;
         target.hp -= dmg;
+        this.damageText(target, dmg, u.side === 0);
         if (u.range <= 80) audio.hit(u.kind === 'heavy');
         target.spr.setTintFill(0xffffff);
         this.time.delayedCall(70, () => {
@@ -886,7 +979,7 @@ export class GameScene extends Phaser.Scene {
     if (u.range > 80) {
       audio.shoot(u.side === 1);
       const [tex, size, tint] = SHOTS[`${this.era.id}_${u.side === 0 ? 'p' : 'e'}`];
-      const b = this.add.image(u.x + (u.spr.flipX ? -30 : 30), u.baseY - 46, tex).setDisplaySize(size, size).setDepth(902);
+      const b = this.add.image(u.x + (u.spr.flipX ? -30 : 30), u.baseY - 56, tex).setDisplaySize(size * ZOOM, size * ZOOM).setDepth(902);
       if (tint) b.setTint(tint);
       const rocket = tex === 'ic_rocket';
       if (rocket) b.setAngle(Phaser.Math.RadToDeg(Math.atan2(ty - b.y, tx - b.x)) + 45);
@@ -905,7 +998,7 @@ export class GameScene extends Phaser.Scene {
     this.portalMaxHp = this.portalHpFor();
     this.portalHp = this.portalMaxHp;
     this.portalDown = false;
-    this.portalImg.setAlpha(1).setScale(0.92).clearTint();
+    this.portalImg.setAlpha(1).setScale(PORTAL_SC).clearTint();
     this.portalSwirl.setVisible(true).setScale(SWIRL_SX, SWIRL_SY);
     this.drawPortalBar();
   }
@@ -923,7 +1016,7 @@ export class GameScene extends Phaser.Scene {
     if (this.portalDown) return;
     const w = 96;
     const x = 720 - w - 14;
-    const y = GROUND_Y - 214;
+    const y = GROUND_Y - 214 * ZOOM;
     const pct = Math.max(0, this.portalHp / this.portalMaxHp);
     g.fillStyle(INK, 1).fillRoundedRect(x - 3, y - 3, w + 6, 16, 7);
     g.fillStyle(this.shielded() ? 0x6fd8ff : 0xd98aff, 1).fillRoundedRect(x, y, Math.max(6, w * pct), 10, 5);
@@ -975,6 +1068,7 @@ export class GameScene extends Phaser.Scene {
       // supervivencia: se salta a la siguiente oleada y el portal renace más fuerte
       this.waveState = 'break';
       this.breakTimer = WAVE_BREAK;
+      this.showPreview();
       // la tropa vuelve a casa a prepararse
       for (const u of this.units) if (u.alive && u.side === 0) u.x = Math.min(u.x, BASE_X + 60 + Math.random() * 120);
       this.time.delayedCall(3000, () => {
@@ -982,7 +1076,7 @@ export class GameScene extends Phaser.Scene {
         this.resetPortal();
         this.portalImg.setScale(0);
         this.portalSwirl.setScale(0);
-        this.tweens.add({ targets: this.portalImg, scale: 0.92, duration: 500, ease: 'Back.Out' });
+        this.tweens.add({ targets: this.portalImg, scale: PORTAL_SC, duration: 500, ease: 'Back.Out' });
         this.tweens.add({ targets: this.portalSwirl, scaleX: SWIRL_SX, scaleY: SWIRL_SY, duration: 500, ease: 'Back.Out' });
       });
     }
@@ -1069,6 +1163,7 @@ export class GameScene extends Phaser.Scene {
       }
       this.waveState = 'break';
       this.breakTimer = WAVE_BREAK;
+      this.showPreview();
       if (this.mode === 'survival') this.score += 50 * this.wave;
       popText(this, 360, 260, '¡OLEADA SUPERADA!', '#a4f58a', 48);
       this.addPaint();
