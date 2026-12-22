@@ -217,3 +217,21 @@ export function rewardPopup(scene: Phaser.Scene, title: string, ic: string, coin
   confetti(scene, 360, 560, 40, 3100);
   return c;
 }
+
+/** Autores de la música (su licencia pide mencionarlos) y del resto de recursos. */
+export function creditsPopup(scene: Phaser.Scene) {
+  const c = scene.add.container(0, 0).setDepth(3000);
+  const rb = ribbon(scene, 360, 250, 460, 'CRÉDITOS', 'orange', 46);
+  const body = [
+    'MÚSICA (adaptada a bucle)',
+    'Alexandr Zhelanov (CC BY 3.0 / 4.0): Heroes Theme · So, let see, what you can · Heroic Minority · Epic Fall · Battle 2',
+    'Matthew Pablo (CC BY 3.0): Red Doors 2.0',
+    'Zander Noriega (CC BY 3.0): Fight Them Until We Cant',
+    'Obtenida de opengameart.org\ncreativecommons.org/licenses/by/3.0\ncreativecommons.org/licenses/by/4.0',
+    'ARTE 3D Y SONIDOS: Quaternius y Kenney (CC0)',
+    'ÍCONOS: Fluent Emoji, Microsoft (MIT)',
+  ].join('\n\n');
+  const t = scene.add.text(360, 620, body, { fontFamily: 'Arial, sans-serif', fontSize: '24px', color: '#ffffff', align: 'center', wordWrap: { width: 520 } }).setOrigin(0.5);
+  c.add([scene.add.rectangle(360, 640, 720, 1280, 0x0b0826, 0.75).setInteractive(), panel(scene, 360, 640, 620, 780, 'purple'), rb.g, rb.t, t]);
+  c.add(button(scene, 360, 1040, 300, 106, 'CERRAR', 'green', () => c.destroy(), 42));
+}

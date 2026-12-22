@@ -12,6 +12,9 @@ const MAX_FRAME: Record<UnitKind, number> = { infantry: 140, archer: 134, flyer:
 export type Side = 'p' | 'e';
 export const unitKey = (era: string, kind: UnitKind, side: Side) => `u_${era}_${kind}_${side}`;
 
+/** Hoja grande (cuadros de 336) para los jefes. */
+export const bossKey = (era: string) => `u_${era}_boss`;
+
 /** Orienta el sprite sin que "salte" (el origen se refleja junto con la imagen). */
 export function face(spr: Phaser.GameObjects.Sprite, left: boolean) {
   if (spr.flipX === left && spr.getData('faced')) return;

@@ -67,7 +67,9 @@ export const ERAS: Era[] = [
   },
 ];
 
-export const LEVELS_PER_ERA = 5;
+export const LEVELS_PER_ERA = 25;
+export const ZONE = 5; // cada 5 niveles hay jefe y cofre
+export const ZONES = LEVELS_PER_ERA / ZONE;
 
 // ---------- Guardado ----------
 export interface SaveData {
@@ -81,6 +83,9 @@ export interface SaveData {
   lastDaily: string; // fecha local del último regalo (AAAA-MM-DD)
   dailyStreak: number;
   tutorial: boolean; // ya vio el tutorial
+  chests: Record<string, number[]>; // cofres de estrellas ya abiertos (0-4 por zona, 5 = el grande)
+  eraOpen: Record<string, boolean>; // épocas abiertas cuando cada una tenía 5 niveles
+  mapV: number;
 }
 
 const SAVE_KEY = 'tcubefight-save-v1';
@@ -97,6 +102,9 @@ export function defaultSave(): SaveData {
     lastDaily: '',
     dailyStreak: 0,
     tutorial: false,
+    chests: {},
+    eraOpen: {},
+    mapV: 2,
   };
 }
 
@@ -104,7 +112,11 @@ export function loadSave(): SaveData {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return defaultSave();
-    return { ...defaultSave(), ...JSON.parse(raw) };
+    const old = JSON.parse(raw);
+    const save: SaveData = { ...defaultSave(), ...old };
+    // antes cada época tenía 5 niveles: quien ya las había abierto las conserva
+    if (!old.mapV) for (let i = 1; i < ERAS.length; i++) if ((save.progress[ERAS[i - 1].id] ?? 0) >= 5) save.eraOpen[ERAS[i].id] = true;
+    return save;
   } catch {
     return defaultSave();
   }
@@ -131,11 +143,40 @@ export function upgradeCost(lvl: number): number {
 }
 
 export function eraUnlocked(save: SaveData, eraIndex: number): boolean {
-  if (eraIndex === 0) return true;
+  if (eraIndex === 0 || save.eraOpen[ERAS[eraIndex].id]) return true;
   return (save.progress[ERAS[eraIndex - 1].id] ?? 0) >= LEVELS_PER_ERA;
 }
 
 // ---------- Premios ----------
+/** Estrellas de un nivel (los niveles ganados antes de que existieran cuentan como 1). */
+export const levelStars = (save: SaveData, era: string, level: number) =>
+  level <= (save.progress[era] ?? 0) ? (save.stars[era]?.[level - 1] ?? 1) : 0;
+
+export const BIG_CHEST = ZONES; // índice del cofre grande de la época
+
+/** Estado de un cofre de estrellas: exige 3 estrellas en todos sus niveles. */
+export function starChest(save: SaveData, eraIndex: number, i: number) {
+  const era = ERAS[eraIndex].id;
+  const from = i === BIG_CHEST ? 1 : i * ZONE + 1;
+  const to = i === BIG_CHEST ? LEVELS_PER_ERA : from + ZONE - 1;
+  let got = 0;
+  for (let l = from; l <= to; l++) got += levelStars(save, era, l);
+  const need = (to - from + 1) * 3;
+  const opened = !!save.chests[era]?.includes(i);
+  return { got, need, opened, ready: got >= need && !opened, coins: i === BIG_CHEST ? 1500 + 900 * eraIndex : 200 + 60 * i + 180 * eraIndex };
+}
+
+export function openStarChest(save: SaveData, eraIndex: number, i: number): number {
+  const c = starChest(save, eraIndex, i);
+  if (!c.ready) return 0;
+  (save.chests[ERAS[eraIndex].id] ??= []).push(i);
+  save.coins += c.coins;
+  return c.coins;
+}
+
+/** Cada cofre grande regala una pintura inicial extra para siempre. */
+export const extraPaint = (save: SaveData) => ERAS.filter((e) => save.chests[e.id]?.includes(BIG_CHEST)).length;
+
 export const CHEST_GOAL = 5; // victoria = 2 puntos, cualquier otra partida = 1
 export const chestCoins = (save: SaveData) => 60 + 12 * playerLevel(save.xp) + Math.floor(Math.random() * 60);
 export const levelUpCoins = (lvl: number) => 20 + 10 * lvl;
@@ -157,11 +198,39 @@ export function claimDaily(save: SaveData): { coins: number; day: number } {
 
 /** Dificultad de campaña, ajustada con partidas simuladas. */
 export const DIFFICULTY = {
-  waves: [2, 3, 3, 4, 3],
-  eraPower: [0.82, 1.04, 1.26, 1.48],
-  levelPower: 0.12,
+  // fuerza enemiga en el primer y el último nivel de cada época
+  power: [
+    [0.82, 1.5],
+    [1.5, 1.9],
+    [1.9, 2.3],
+    [2.25, 2.6],
+  ],
+  survivalPower: [0.82, 1.04, 1.26, 1.48],
   wavePower: 0.04,
 };
+
+export const isBossLevel = (level: number) => level % ZONE === 0;
+export const isTitanLevel = (level: number) => level === LEVELS_PER_ERA;
+
+export function levelWaves(level: number): number {
+  if (level === 1) return 2;
+  if (isTitanLevel(level)) return 4;
+  if (isBossLevel(level)) return 3;
+  return level % ZONE === 4 ? 4 : 3;
+}
+
+/** Fuerza de los enemigos: sube durante la época y da un respiro después de cada jefe. */
+export function levelPower(eraIndex: number, level: number): number {
+  const [a, b] = DIFFICULTY.power[eraIndex];
+  const wave = isBossLevel(level) ? 1.03 : level % ZONE === 1 && level > 1 ? 0.94 : 1;
+  return (a + ((b - a) * (level - 1)) / (LEVELS_PER_ERA - 1)) * wave;
+}
+
+/** Niveles con horda especial. */
+export function levelTheme(level: number): 'flyer' | 'heavy' | 'infantry' | null {
+  if (level < 7 || isBossLevel(level)) return null;
+  return ([null, null, 'infantry', 'flyer', 'heavy'] as const)[level % ZONE] ?? null;
+}
 
 /** Multiplicador de poder por época (unidades y enemigos crecen juntos). */
 export function eraMult(eraIndex: number): number {

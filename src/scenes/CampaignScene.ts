@@ -1,18 +1,17 @@
 import Phaser from 'phaser';
-import { ERAS, LEVELS_PER_ERA, eraUnlocked, loadSave } from '../data';
+import { BIG_CHEST, ERAS, LEVELS_PER_ERA, ZONE, ZONES, eraUnlocked, isBossLevel, isTitanLevel, levelStars, loadSave, openStarChest, starChest, writeSave } from '../data';
 import { audio } from '../audio';
-import { face, unitSprite } from '../game/Units';
-import { Button, ERA_SKIN, INK, button, fit, icon, menuBackdrop, panel, pulse, ribbon, roundButton, txt } from '../ui';
+import { bossKey, unitSprite } from '../game/Units';
+import { Button, ERA_SKIN, INK, button, fit, icon, menuBackdrop, panel, pill, popText, pulse, rewardPopup, ribbon, roundButton, txt } from '../ui';
 
-const NODES: [number, number][] = [
-  [150, 965],
-  [470, 915],
-  [250, 770],
-  [560, 660],
-  [300, 520],
-];
+// El mapa vive en x = 2000..2720 y lo muestra una cámara propia que se desliza
+const MX = 2000;
+const VIEW_Y = 282;
+const VIEW_H = 796;
+const STEP = 158;
+const CHEST_GAP = 190;
 
-/** Mapa de campaña: camino de piedras con niveles y botón "JUGAR NIVEL X". */
+/** Mapa de campaña: 25 niveles, jefe y cofre cada 5, y titán con cofre grande al final. */
 export class CampaignScene extends Phaser.Scene {
   constructor() {
     super('Campaign');
@@ -24,84 +23,179 @@ export class CampaignScene extends Phaser.Scene {
     const eraIndex: number = this.registry.get('eraIndex') ?? 0;
     const era = ERAS[eraIndex];
     const unlocked = eraUnlocked(save, eraIndex);
-    const done = save.progress[era.id] ?? 0;
-    menuBackdrop(this, era.id, 0.12);
+    const done = Math.min(save.progress[era.id] ?? 0, LEVELS_PER_ERA);
+    menuBackdrop(this, era.id, 0.2);
 
+    // ---- encabezado
     ribbon(this, 360, 66, 440, 'CAMPAÑA', 'purple', 48);
-    panel(this, 360, 205, 500, 128, ERA_SKIN[eraIndex]);
-    txt(this, 360, 178, `ÉPOCA ${eraIndex + 1} DE ${ERAS.length}`, 22, '#8ff0ff', 6);
-    fit(txt(this, 360, 214, era.name.toUpperCase(), 40, '#ffe27a', 9), 420);
+    panel(this, 360, 205, 500, 136, ERA_SKIN[eraIndex]);
+    fit(txt(this, 360, 186, era.name.toUpperCase(), 40, '#ffe27a', 9), 420);
+    const total = starChest(save, eraIndex, BIG_CHEST);
+    icon(this, 296, 232, 'ic_star', 38);
+    txt(this, 374, 234, `${total.got}/${total.need}`, 28, '#ffffff', 6);
     const change = (d: number) => {
       this.registry.set('eraIndex', eraIndex + d);
       this.scene.restart();
     };
     if (eraIndex > 0) roundButton(this, 62, 202, 92, 'orange', 'g_back', () => change(-1));
-    if (eraIndex < ERAS.length - 1) pulse(this, roundButton(this, 658, 202, 92, 'orange', 'g_play', () => change(1)));
+    if (eraIndex < ERAS.length - 1) roundButton(this, 658, 202, 92, 'orange', 'g_play', () => change(1));
 
-    // Camino de losas
+    // ---- posiciones: de abajo hacia arriba
+    type Stop = { x: number; y: number; level?: number; chest?: number };
+    const stops: Stop[] = [];
+    const height = 200 + LEVELS_PER_ERA * STEP + ZONES * CHEST_GAP + 330;
+    let y = height - 130;
+    for (let l = 1; l <= LEVELS_PER_ERA; l++) {
+      stops.push({ x: MX + (isBossLevel(l) ? 270 : 360 + Math.round(Math.sin(l * 1.25) * 205)), y, level: l });
+      y -= STEP;
+      if (isBossLevel(l)) {
+        y -= isTitanLevel(l) ? 150 : 20;
+        stops.push({ x: MX + 360, y, chest: l / ZONE - 1 });
+        y -= CHEST_GAP - 20;
+      }
+    }
+    stops.push({ x: MX + 360, y: y - 20, chest: BIG_CHEST });
+
+    const cam = this.cameras.add(0, VIEW_Y, 720, VIEW_H);
+    cam.setBounds(MX, 0, 720, height);
     const g = this.add.graphics();
-    for (let i = 0; i < NODES.length - 1; i++) {
-      const [x1, y1] = NODES[i];
-      const [x2, y2] = NODES[i + 1];
-      const mx = (x1 + x2) / 2 + (i % 2 ? -110 : 110);
-      const my = (y1 + y2) / 2 + 20;
-      const n = Math.round(Phaser.Math.Distance.Between(x1, y1, x2, y2) / 40);
+    for (let i = 0; i < stops.length - 1; i++) {
+      const a = stops[i];
+      const b = stops[i + 1];
+      const walked = (a.level ?? stops[i - 1].level!) <= done;
+      const n = Math.round(Phaser.Math.Distance.Between(a.x, a.y, b.x, b.y) / 42);
       for (let j = 1; j < n; j++) {
-        const t = j / n;
-        const x = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * mx + t * t * x2;
-        const y = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * my + t * t * y2 + 10;
-        g.fillStyle(INK, 1).fillEllipse(x, y + 4, 38, 26);
-        g.fillStyle(i < done ? 0xc98a1a : 0x8c86a8, 1).fillEllipse(x, y + 1, 31, 20);
-        g.fillStyle(i < done ? 0xffdc5a : 0xe6e2f5, 1).fillEllipse(x, y - 2, 30, 17);
+        const x = Phaser.Math.Linear(a.x, b.x, j / n);
+        const py = Phaser.Math.Linear(a.y, b.y, j / n) + 12;
+        g.fillStyle(INK, 1).fillEllipse(x, py + 4, 36, 24);
+        g.fillStyle(walked ? 0xc98a1a : 0x8c86a8, 1).fillEllipse(x, py + 1, 29, 18);
+        g.fillStyle(walked ? 0xffdc5a : 0xe6e2f5, 1).fillEllipse(x, py - 2, 28, 15);
       }
     }
 
-    // Jefe de la época esperando al final
-    const [bx, by] = NODES[LEVELS_PER_ERA - 1];
-    this.add.image(bx + 150, by + 20, 'ring_e');
-    const boss = unitSprite(this, bx + 150, by + 20, era.id, 'heavy', 'e', 1.05);
-    icon(this, bx + 150, by - (boss.getData('bodyH') as number) + 2, 'ic_crown', 52);
-
-    let selected = Math.min(done, LEVELS_PER_ERA - 1);
+    let selected = Math.min(done, LEVELS_PER_ERA - 1) + 1;
     let play: Button | null = null;
-    const hero = unitSprite(this, 0, 0, era.id, 'infantry', 'p', 0.95).setDepth(20);
-    const select = (i: number) => {
-      selected = i;
-      const [x, y] = NODES[i];
-      face(hero, false);
-      this.tweens.add({ targets: hero, x: x - 4, y: y - 24, duration: 260, ease: 'Sine.Out' });
-      play?.label.setText(`JUGAR NIVEL ${i + 1}`);
-    };
-    hero.setPosition(NODES[selected][0] - 4, NODES[selected][1] - 24);
-    NODES.forEach(([x, y], i) => {
-      const playable = unlocked && i <= done;
-      const img = this.add.image(x, y, `node_${i < done ? 'done' : playable ? 'now' : 'lock'}`);
-      if (playable) txt(this, x, y - 1, `${i + 1}`, 46, '#ffffff', 9);
-      else icon(this, x, y - 6, 'ic_lock', 54);
-      const got = save.stars[era.id]?.[i] ?? 1;
-      if (i < done)
-        for (let s = 0; s < 3; s++) {
-          const st = icon(this, x - 36 + s * 36, y + (s === 1 ? 62 : 54), 'ic_star', 38);
-          if (s >= got) st.setTint(0x3a3458);
-        }
-      if (i === done && playable) this.tweens.add({ targets: img, scale: 1.08, yoyo: true, repeat: -1, duration: 500 });
-      if (playable)
-        img.setInteractive({ useHandCursor: true }).on('pointerup', () => {
-          audio.pick();
-          select(i);
-        });
-    });
+    let dragged = 0;
+    const at = (l: number) => stops.find((s) => s.level === l)!;
+    const hero = unitSprite(this, at(selected).x - 4, at(selected).y - 24, era.id, 'infantry', 'p', 0.9).setDepth(20).setVisible(unlocked);
+    const label = (l: number) => (isTitanLevel(l) ? `TITÁN · NIVEL ${l}` : isBossLevel(l) ? `JEFE · NIVEL ${l}` : `JUGAR NIVEL ${l}`);
 
+    for (const s of stops) {
+      if (s.level) {
+        const l = s.level;
+        const playable = unlocked && l <= done + 1;
+        const boss = isBossLevel(l);
+        const titan = isTitanLevel(l);
+        const k = titan ? 1.35 : boss ? 1.18 : 0.94;
+        const img = this.add.image(s.x, s.y, `node_${l <= done ? 'done' : playable ? 'now' : 'lock'}`).setScale(k);
+        if (playable) txt(this, s.x, s.y - 1, `${l}`, 44 * k, '#ffffff', 9);
+        else icon(this, s.x, s.y - 6, 'ic_lock', 50 * k);
+        if (boss) {
+          const bx = s.x + (titan ? 235 : 190);
+          this.add.image(bx, s.y + 26, 'ring_e').setScale(titan ? 2 : 1.35);
+          const b = unitSprite(this, bx, s.y + 28, era.id, 'heavy', 'e', titan ? 2 : 1.2);
+          b.setScale(b.scale / 2).play(`${bossKey(era.id)}_walk`);
+          if (l <= done) b.stop().setTint(0x8d88a8);
+          icon(this, bx, s.y + 20 - (b.getData('bodyH') as number), 'ic_crown', titan ? 86 : 50);
+        }
+        if (l <= done) {
+          const got = levelStars(save, era.id, l);
+          for (let i = 0; i < 3; i++) {
+            const st = icon(this, s.x - 34 + i * 34, s.y + (i === 1 ? 60 : 53) * k, 'ic_star', 36);
+            if (i >= got) st.setTint(0x3a3458);
+          }
+        }
+        if (l === done + 1 && playable) this.tweens.add({ targets: img, scale: k * 1.08, yoyo: true, repeat: -1, duration: 500 });
+        if (playable)
+          img.setInteractive({ useHandCursor: true }).on('pointerup', () => {
+            if (dragged > 14) return;
+            audio.pick();
+            selected = l;
+            this.tweens.add({ targets: hero, x: s.x - 4, y: s.y - 24, duration: 260, ease: 'Sine.Out' });
+            play?.label.setText(label(l));
+          });
+      } else {
+        const i = s.chest!;
+        const big = i === BIG_CHEST;
+        const c = starChest(save, eraIndex, i);
+        const im = icon(this, s.x, s.y, big ? 'ic_chestbig' : 'ic_chest', big ? 210 : 124).setInteractive({ useHandCursor: true });
+        const ty = s.y + (big ? 124 : 80);
+        if (c.opened) {
+          im.setTint(0x77718f);
+          icon(this, s.x + 40, s.y + 34, 'g_check', 60);
+          txt(this, s.x, ty, 'ABIERTO', 24, '#cfc9e6', 6);
+        } else {
+          pill(this, s.x, ty, big ? 210 : 170, 48);
+          if (!c.ready) icon(this, s.x - (big ? 72 : 54), ty, 'ic_star', 38);
+          txt(this, s.x + (c.ready ? 0 : 18), ty, c.ready ? '¡ABRIR!' : `${c.got}/${c.need}`, 26, c.ready ? '#a4f58a' : '#ffffff', 6);
+          if (big) txt(this, s.x, s.y - 128, 'COFRE GRANDE', 34, '#ffe27a', 8);
+          if (c.ready) this.tweens.add({ targets: im, angle: { from: -8, to: 8 }, yoyo: true, repeat: -1, duration: 230 });
+        }
+        im.on('pointerup', () => {
+          if (dragged > 14 || c.opened) return;
+          if (!c.ready) {
+            audio.invalid();
+            const [a, b] = big ? [1, LEVELS_PER_ERA] : [i * ZONE + 1, (i + 1) * ZONE];
+            popText(this, MX + 360, s.y - 40, `Consigue 3 estrellas en los niveles ${a} a ${b}`, '#ffe27a', 28);
+            return;
+          }
+          const sv = loadSave();
+          const coins = openStarChest(sv, eraIndex, i);
+          writeSave(sv);
+          this.registry.set('mapScroll', cam.scrollY);
+          cam.setVisible(false);
+          rewardPopup(this, big ? '¡COFRE GRANDE!' : '¡COFRE ABIERTO!', big ? 'ic_chestbig' : 'ic_chest', coins, big ? '¡Y 1 pintura inicial extra para siempre!' : `Zona ${i + 1} completada con 3 estrellas`, () => this.scene.restart());
+        });
+      }
+    }
+
+    // ---- deslizar con el dedo, el mouse o la rueda
+    const start = this.registry.get('mapScroll') as number | undefined;
+    this.registry.remove('mapScroll');
+    let scroll = start ?? at(selected).y - VIEW_H * 0.6;
+    let vel = 0;
+    let last: number | null = null;
+    const inside = (p: Phaser.Input.Pointer) => cam.visible && p.y > VIEW_Y && p.y < VIEW_Y + VIEW_H;
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      dragged = 0;
+      vel = 0;
+      last = inside(p) ? p.y : null;
+    });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (!p.isDown || last === null) return;
+      vel = last - p.y;
+      scroll += vel;
+      dragged += Math.abs(vel);
+      last = p.y;
+    });
+    this.input.on('pointerup', () => (last = null));
+    this.input.on('pointerupoutside', () => (last = null));
+    this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => (scroll += dy * 0.8));
+    const onUpdate = () => {
+      if (last === null) {
+        scroll += vel;
+        vel *= 0.93;
+      }
+      scroll = Phaser.Math.Clamp(scroll, 0, height - VIEW_H);
+      cam.scrollX = MX;
+      cam.scrollY = scroll;
+    };
+    onUpdate();
+    this.events.on('update', onUpdate);
+    this.events.once('shutdown', () => this.events.off('update', onUpdate));
+
+    // ---- pie
+    const f = this.add.graphics();
+    f.fillStyle(INK, 1).fillRect(0, VIEW_Y - 5, 720, 5).fillRect(0, VIEW_Y + VIEW_H, 720, 5);
     if (unlocked) {
-      play = button(this, 400, 1160, 560, 130, `JUGAR NIVEL ${selected + 1}`, 'green', () => this.scene.start('Game', { eraIndex, mode: 'campaign', level: selected + 1 }), 46, 'ic_swords');
+      play = button(this, 400, 1170, 560, 130, label(selected), 'green', () => this.scene.start('Game', { eraIndex, mode: 'campaign', level: selected }), 46, 'ic_swords');
       pulse(this, play);
     } else {
-      hero.setVisible(false);
-      panel(this, 400, 1160, 560, 150, 'lock');
-      icon(this, 180, 1158, 'ic_lock', 80);
-      txt(this, 430, 1138, 'BLOQUEADA', 36, '#ff9a9a', 8);
-      fit(txt(this, 430, 1178, `Completa ${ERAS[eraIndex - 1].name}`, 24, '#ffffff', 6), 380);
+      panel(this, 400, 1170, 560, 150, 'lock');
+      icon(this, 180, 1168, 'ic_lock', 80);
+      txt(this, 430, 1148, 'BLOQUEADA', 36, '#ff9a9a', 8);
+      fit(txt(this, 430, 1188, `Vence al titán de ${ERAS[eraIndex - 1].name}`, 24, '#ffffff', 6), 380);
     }
-    roundButton(this, 66, 1160, 96, 'orange', 'g_back', () => this.scene.start('Mode'));
+    roundButton(this, 66, 1170, 96, 'orange', 'g_back', () => this.scene.start('Mode'));
   }
 }

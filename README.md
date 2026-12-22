@@ -11,7 +11,8 @@ Juego vertical (móvil primero, también PC) estilo cartoon: puzzle tipo **Block
 - Monedas (bloques + enemigos) y XP se usan en **Mejoras** para subir el nivel base de cada unidad.
 
 ## Épocas
-Edad de Piedra → Castillos → Actualidad → Futurista (5 niveles cada una).
+Edad de Piedra → Castillos → Actualidad → Futurista (25 niveles cada una). Hay jefe cada 5 niveles y un titán en el 25.
+Con 3 estrellas en los 5 niveles de una zona se abre un cofre; con 3 en los 25, el cofre grande.
 **Supervivencia** guarda un récord distinto por época.
 
 ## Desarrollo

@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { CHEST_GOAL, ERAS, KINDS, chestCoins, claimDaily, dailyReady, loadSave, playerLevel, upgradeCost, writeSave, xpForLevel } from '../data';
 import { audio } from '../audio';
 import { unitSprite } from '../game/Units';
-import { audioToggles, bar, button, fit, icon, menuBackdrop, pill, popText, pulse, rays, rewardPopup, roundButton, txt } from '../ui';
+import { audioToggles, bar, button, creditsPopup, fit, icon, menuBackdrop, pill, popText, pulse, rays, rewardPopup, roundButton, txt } from '../ui';
 
 /** Portada: logo, el ejército de la época marchando y un gran botón JUGAR. */
 export class MenuScene extends Phaser.Scene {
@@ -92,6 +92,9 @@ export class MenuScene extends Phaser.Scene {
       writeSave(sv);
       this.scene.start('Game', { eraIndex: 0, mode: 'campaign', level: 1 });
     });
+    txt(this, 360, 1264, 'Créditos', 20, '#ffffff', 5)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerup', () => creditsPopup(this));
     help.im.setVisible(false);
     help.add(txt(this, 0, -1, '?', 44, '#ffffff', 8));
     const [, s] = audioToggles(this, 84, 1194);

@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { ERAS, KINDS } from '../data';
 import { ICONS, UI } from '../game/assetlist';
-import { FRAME, createUnitAnims, unitKey } from '../game/Units';
+import { FRAME, bossKey, createUnitAnims, unitKey } from '../game/Units';
 import { txt } from '../ui';
 
 /** Carga todo el arte con una barra de progreso. */
@@ -26,6 +26,7 @@ export class BootScene extends Phaser.Scene {
     for (const k of ICONS) this.load.image(`ic_${k}`, `icons/${k}.webp`);
     for (const era of ERAS) {
       for (const k of ['battle', 'menu', 'base', 'portal']) this.load.image(`${k}_${era.id}`, `bg/${k}_${era.id}.webp`);
+      this.load.spritesheet(bossKey(era.id), `units/${era.id}_boss.webp`, { frameWidth: FRAME * 2, frameHeight: FRAME * 2 });
       for (const kind of KINDS)
         for (const s of ['p', 'e'] as const) {
           const key = unitKey(era.id, kind, s);
@@ -36,6 +37,7 @@ export class BootScene extends Phaser.Scene {
 
   create() {
     for (const era of ERAS) for (const kind of KINDS) for (const s of ['p', 'e'] as const) createUnitAnims(this, unitKey(era.id, kind, s));
+    for (const era of ERAS) createUnitAnims(this, bossKey(era.id));
     this.scene.start('Menu');
   }
 }
