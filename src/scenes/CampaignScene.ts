@@ -1,11 +1,18 @@
 import Phaser from 'phaser';
 import { ERAS, LEVELS_PER_ERA, eraUnlocked, loadSave } from '../data';
-import { drawEraBackground } from '../game/Art';
 import { audio } from '../audio';
-import { INK, P, ball, dark, light } from '../game/Draw';
-import { Button, button, drawIcon, panel, pulse, ribbon, txt } from '../ui';
+import { face, unitSprite } from '../game/Units';
+import { Button, ERA_SKIN, INK, button, fit, icon, menuBackdrop, panel, pulse, ribbon, roundButton, txt } from '../ui';
 
-/** Mapa de campaña: camino con niveles y botón claro "JUGAR NIVEL X". */
+const NODES: [number, number][] = [
+  [150, 965],
+  [470, 915],
+  [250, 770],
+  [560, 660],
+  [300, 520],
+];
+
+/** Mapa de campaña: camino de piedras con niveles y botón "JUGAR NIVEL X". */
 export class CampaignScene extends Phaser.Scene {
   constructor() {
     super('Campaign');
@@ -18,119 +25,83 @@ export class CampaignScene extends Phaser.Scene {
     const era = ERAS[eraIndex];
     const unlocked = eraUnlocked(save, eraIndex);
     const done = save.progress[era.id] ?? 0;
-    drawEraBackground(this, era, 0, 0, 720, 1280, 330);
+    menuBackdrop(this, era.id, 0.12);
 
-    ribbon(this, 360, 70, 420, 'CAMPAÑA', 0x7c4dff, 46);
-
-    // Selector de época
-    panel(this, 360, 200, 520, 100, 0x2b1d4a);
-    txt(this, 360, 186, `ÉPOCA ${eraIndex + 1} de ${ERAS.length}`, 22, '#7cf3ff', 5);
-    txt(this, 360, 218, era.name.toUpperCase(), 36, '#ffd23f', 8);
+    ribbon(this, 360, 66, 440, 'CAMPAÑA', 'purple', 48);
+    panel(this, 360, 205, 500, 128, ERA_SKIN[eraIndex]);
+    txt(this, 360, 178, `ÉPOCA ${eraIndex + 1} DE ${ERAS.length}`, 22, '#8ff0ff', 6);
+    fit(txt(this, 360, 214, era.name.toUpperCase(), 40, '#ffe27a', 9), 420);
     const change = (d: number) => {
-      const n = eraIndex + d;
-      if (n < 0 || n >= ERAS.length) return;
-      this.registry.set('eraIndex', n);
+      this.registry.set('eraIndex', eraIndex + d);
       this.scene.restart();
     };
-    const prev = button(this, 70, 200, 84, 84, '', 0xff8c42, () => change(-1), 30, 'back');
-    const nextB = button(this, 650, 200, 84, 84, '', 0xff8c42, () => change(1), 30, 'play');
-    prev.setEnabled(eraIndex > 0);
-    nextB.setEnabled(eraIndex < ERAS.length - 1);
-    prev.label.setVisible(false);
-    nextB.label.setVisible(false);
+    if (eraIndex > 0) roundButton(this, 62, 202, 92, 'orange', 'g_back', () => change(-1));
+    if (eraIndex < ERAS.length - 1) pulse(this, roundButton(this, 658, 202, 92, 'orange', 'g_play', () => change(1)));
 
-    // Camino serpenteante
-    const nodes: P[] = [
-      [170, 930],
-      [510, 820],
-      [220, 690],
-      [520, 560],
-      [290, 430],
-    ];
+    // Camino de losas
     const g = this.add.graphics();
-    const path: P[] = [];
-    for (let i = 0; i < nodes.length - 1; i++) {
-      const [x1, y1] = nodes[i];
-      const [x2, y2] = nodes[i + 1];
-      for (let t = 0; t < 1; t += 0.05) {
-        const mx = (x1 + x2) / 2 + (i % 2 ? -90 : 90);
+    for (let i = 0; i < NODES.length - 1; i++) {
+      const [x1, y1] = NODES[i];
+      const [x2, y2] = NODES[i + 1];
+      const mx = (x1 + x2) / 2 + (i % 2 ? -110 : 110);
+      const my = (y1 + y2) / 2 + 20;
+      const n = Math.round(Phaser.Math.Distance.Between(x1, y1, x2, y2) / 40);
+      for (let j = 1; j < n; j++) {
+        const t = j / n;
         const x = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * mx + t * t * x2;
-        const y = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * ((y1 + y2) / 2) + t * t * y2;
-        path.push([x, y]);
+        const y = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * my + t * t * y2 + 10;
+        g.fillStyle(INK, 1).fillEllipse(x, y + 4, 38, 26);
+        g.fillStyle(i < done ? 0xc98a1a : 0x8c86a8, 1).fillEllipse(x, y + 1, 31, 20);
+        g.fillStyle(i < done ? 0xffdc5a : 0xe6e2f5, 1).fillEllipse(x, y - 2, 30, 17);
       }
     }
-    path.push(nodes[nodes.length - 1]);
-    for (const [w, c] of [[44, INK], [34, light(era.ground, 0.35)]] as [number, number][]) {
-      g.lineStyle(w, c, 1);
-      g.beginPath();
-      g.moveTo(path[0][0], path[0][1]);
-      for (const [x, y] of path) g.lineTo(x, y);
-      g.strokePath();
-    }
-    g.fillStyle(dark(era.ground, 0.1), 1);
-    for (let i = 0; i < path.length; i += 3) g.fillCircle(path[i][0], path[i][1], 4);
 
-    // Nodos
+    // Jefe de la época esperando al final
+    const [bx, by] = NODES[LEVELS_PER_ERA - 1];
+    this.add.image(bx + 150, by + 20, 'ring_e');
+    const boss = unitSprite(this, bx + 150, by + 20, era.id, 'heavy', 'e', 1.05);
+    icon(this, bx + 150, by - (boss.getData('bodyH') as number) + 2, 'ic_crown', 52);
+
     let selected = Math.min(done, LEVELS_PER_ERA - 1);
-    const playBtn = { b: null as Button | null };
-    const ringG = this.add.graphics();
-    const marker = this.add.image(0, 0, `u_${era.id}_infantry_p`).setOrigin(0.5, 0.95).setScale(0.75).setDepth(20);
-    this.tweens.add({ targets: marker, scaleY: 0.7, yoyo: true, repeat: -1, duration: 300 });
+    let play: Button | null = null;
+    const hero = unitSprite(this, 0, 0, era.id, 'infantry', 'p', 0.95).setDepth(20);
     const select = (i: number) => {
       selected = i;
-      const [x, y] = nodes[i];
-      ringG.clear();
-      ringG.lineStyle(8, 0xffffff, 1);
-      ringG.strokeCircle(x, y, 64);
-      ringG.lineStyle(4, INK, 1);
-      ringG.strokeCircle(x, y, 68);
-      marker.setPosition(x + 6, y - 50);
-      playBtn.b?.label.setText(`JUGAR NIVEL ${i + 1}`);
+      const [x, y] = NODES[i];
+      face(hero, false);
+      this.tweens.add({ targets: hero, x: x - 4, y: y - 24, duration: 260, ease: 'Sine.Out' });
+      play?.label.setText(`JUGAR NIVEL ${i + 1}`);
     };
-    nodes.forEach(([x, y], i) => {
+    hero.setPosition(NODES[selected][0] - 4, NODES[selected][1] - 24);
+    NODES.forEach(([x, y], i) => {
       const playable = unlocked && i <= done;
-      const completed = i < done;
-      const color = completed ? 0x4ee06b : playable ? 0xffc93c : 0x8a84a3;
-      const ng = this.add.graphics();
-      ng.fillStyle(0x000000, 0.25).fillCircle(x + 3, y + 10, 52);
-      ball(ng, x, y, 52, color, 7);
-      if (playable) txt(this, x, y + 2, `${i + 1}`, 56, '#ffffff', 10);
-      else drawIcon(ng, 'lock', x, y, 2.2);
-      if (completed) for (let s = 0; s < 3; s++) this.add.image(x - 34 + s * 34, y + 58, 'star').setScale(0.55);
-      if (i === done && playable) {
-        const bubble = txt(this, x + 90, y - 40, '¡AQUÍ!', 28, '#ff4d5e', 7);
-        this.tweens.add({ targets: bubble, x: x + 100, yoyo: true, repeat: -1, duration: 500 });
-      }
-      const z = this.add.zone(x, y, 120, 120).setInteractive({ useHandCursor: playable });
-      z.on('pointerup', () => {
-        if (playable) select(i);
-      });
+      const img = this.add.image(x, y, `node_${i < done ? 'done' : playable ? 'now' : 'lock'}`);
+      if (playable) txt(this, x, y - 1, `${i + 1}`, 46, '#ffffff', 9);
+      else icon(this, x, y - 6, 'ic_lock', 54);
+      const got = save.stars[era.id]?.[i] ?? 1;
+      if (i < done)
+        for (let s = 0; s < 3; s++) {
+          const st = icon(this, x - 36 + s * 36, y + (s === 1 ? 62 : 54), 'ic_star', 38);
+          if (s >= got) st.setTint(0x3a3458);
+        }
+      if (i === done && playable) this.tweens.add({ targets: img, scale: 1.08, yoyo: true, repeat: -1, duration: 500 });
+      if (playable)
+        img.setInteractive({ useHandCursor: true }).on('pointerup', () => {
+          audio.pick();
+          select(i);
+        });
     });
 
-    // Botón jugar (explícito)
     if (unlocked) {
-      playBtn.b = button(
-        this,
-        360,
-        1110,
-        520,
-        116,
-        `JUGAR NIVEL ${selected + 1}`,
-        0x4ee06b,
-        () => this.scene.start('Game', { eraIndex, mode: 'campaign', level: selected + 1 }),
-        46,
-        'play',
-      );
-      pulse(this, playBtn.b);
-      select(selected);
-      txt(this, 360, 1030, 'Toca un nivel para elegirlo', 22, '#ffffff', 5);
+      play = button(this, 400, 1160, 560, 130, `JUGAR NIVEL ${selected + 1}`, 'green', () => this.scene.start('Game', { eraIndex, mode: 'campaign', level: selected + 1 }), 46, 'ic_swords');
+      pulse(this, play);
     } else {
-      marker.setVisible(false);
-      panel(this, 360, 1110, 600, 130, 0x2b1d4a);
-      txt(this, 360, 1095, 'BLOQUEADA', 34, '#ff6b6b', 7);
-      txt(this, 360, 1135, `Completa ${ERAS[eraIndex - 1].name} para entrar`, 24, '#ffffff', 5);
+      hero.setVisible(false);
+      panel(this, 400, 1160, 560, 150, 'lock');
+      icon(this, 180, 1158, 'ic_lock', 80);
+      txt(this, 430, 1138, 'BLOQUEADA', 36, '#ff9a9a', 8);
+      fit(txt(this, 430, 1178, `Completa ${ERAS[eraIndex - 1].name}`, 24, '#ffffff', 6), 380);
     }
-
-    button(this, 110, 1235, 190, 70, 'VOLVER', 0xff8c42, () => this.scene.start('Mode'), 26, 'back');
+    roundButton(this, 66, 1160, 96, 'orange', 'g_back', () => this.scene.start('Mode'));
   }
 }

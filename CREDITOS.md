@@ -1,0 +1,32 @@
+# Créditos y licencias de los recursos
+
+| Recurso | Origen | Licencia |
+|---|---|---|
+| Personajes, dinosaurios, tanques y robots 3D | Quaternius (quaternius.com) | CC0 |
+| Árboles, edificios, vehículos y base espacial 3D | Kenney (kenney.nl) | CC0 |
+| Efectos de sonido | Kenney | CC0 |
+| `music/supervivencia.mp3` ("Battle Theme A") | cynicmusic, OpenGameArt | CC0 |
+| Resto de la música | Compuesta para este juego (`tools/arte/compose.py`), con el banco de sonidos GeneralUser GS de S. Christian Collins | Propia; GeneralUser GS permite uso comercial de la música |
+| Íconos 3D (`icons/`) | Fluent Emoji de Microsoft | MIT |
+| Interfaz, logo, bloques y tableros (`ui/`) | Hechos para este juego (`tools/arte/uikit.cjs`) | Propia |
+| Tipografía Luckiest Guy | Astigmatic (Google Fonts) | Apache 2.0 |
+
+Los modelos CC0 se tomaron del paquete npm `@netforge/asset-library-files` 0.2.0 y los íconos de
+`@lobehub/fluent-emoji-3d` 1.1.0. CC0 no exige dar crédito, pero conviene hacerlo.
+
+## Aviso de licencia MIT (Fluent Emoji)
+
+Copyright (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

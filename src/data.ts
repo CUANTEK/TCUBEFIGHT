@@ -36,11 +36,6 @@ export const BASE_STATS: Record<UnitKind, UnitStats> = {
 export interface Era {
   id: string;
   name: string;
-  sky: [number, number];
-  ground: number;
-  groundTop: number;
-  accent: number;
-  enemyBody: Record<UnitKind, number>;
   unitNames: Record<UnitKind, string>;
   enemyNames: Record<UnitKind, string>;
 }
@@ -49,46 +44,26 @@ export const ERAS: Era[] = [
   {
     id: 'piedra',
     name: 'Edad de Piedra',
-    sky: [0xffb86b, 0xffe3a3],
-    ground: 0x8a5a2b,
-    groundTop: 0x6fbf3f,
-    accent: 0x8b5a2b,
-    enemyBody: { infantry: 0x9b59b6, archer: 0x7d3c98, flyer: 0x6c3483, heavy: 0x5b2c6f },
-    unitNames: { infantry: 'Cavernícola', archer: 'Hondero', flyer: 'Pterodáctilo', heavy: 'Mamut' },
-    enemyNames: { infantry: 'Raptor', archer: 'Lanzapiedras', flyer: 'Murciélago', heavy: 'T-Rex' },
+    unitNames: { infantry: 'Dino', archer: 'Yeti', flyer: 'Abejorro', heavy: 'Triceratops' },
+    enemyNames: { infantry: 'Raptor', archer: 'Hongo', flyer: 'Pterodáctilo', heavy: 'T-Rex' },
   },
   {
     id: 'castillos',
     name: 'Era de Castillos',
-    sky: [0x6fa8ff, 0xcfe6ff],
-    ground: 0x6b6b6b,
-    groundTop: 0x4caf50,
-    accent: 0xb0bec5,
-    enemyBody: { infantry: 0x5c8f3a, archer: 0x4a7a2c, flyer: 0xc0392b, heavy: 0x3e6b27 },
-    unitNames: { infantry: 'Caballero', archer: 'Arquero', flyer: 'Grifo', heavy: 'Paladín' },
-    enemyNames: { infantry: 'Orco', archer: 'Goblin', flyer: 'Dragón', heavy: 'Troll' },
+    unitNames: { infantry: 'Pirata', archer: 'Mago', flyer: 'Dragoncito', heavy: 'Ninja' },
+    enemyNames: { infantry: 'Esqueleto', archer: 'Demonio', flyer: 'Espectro', heavy: 'Orco' },
   },
   {
     id: 'actualidad',
     name: 'Actualidad',
-    sky: [0x7ec8e3, 0xe0f7ff],
-    ground: 0x555c66,
-    groundTop: 0x8d99a6,
-    accent: 0x37474f,
-    enemyBody: { infantry: 0x7cb342, archer: 0x689f38, flyer: 0x424242, heavy: 0x558b2f },
-    unitNames: { infantry: 'Soldado', archer: 'Francotirador', flyer: 'Helicóptero', heavy: 'Tanque' },
-    enemyNames: { infantry: 'Zombi', archer: 'Escupidor', flyer: 'Cuervo mutante', heavy: 'Zombi gigante' },
+    unitNames: { infantry: 'Recluta', archer: 'Soldado', flyer: 'Dron', heavy: 'Tanque' },
+    enemyNames: { infantry: 'Zombi', archer: 'Zombi bazuca', flyer: 'Murciélago', heavy: 'Tanque rojo' },
   },
   {
     id: 'futuro',
     name: 'Futurista',
-    sky: [0x1a0b3d, 0x5b2a9e],
-    ground: 0x1c1c3a,
-    groundTop: 0x00e5ff,
-    accent: 0x00e5ff,
-    enemyBody: { infantry: 0xff3df0, archer: 0xd500f9, flyer: 0xff6e40, heavy: 0xaa00ff },
-    unitNames: { infantry: 'Androide', archer: 'Rifle láser', flyer: 'Dron', heavy: 'Mecha' },
-    enemyNames: { infantry: 'Alien', archer: 'Artillero', flyer: 'Platillo', heavy: 'Coloso' },
+    unitNames: { infantry: 'Ranastronauta', archer: 'Robot láser', flyer: 'Dron láser', heavy: 'Mecha rana' },
+    enemyNames: { infantry: 'Alien', archer: 'Robot rosa', flyer: 'Medusa', heavy: 'Mecha flamenco' },
   },
 ];
 
@@ -101,6 +76,7 @@ export interface SaveData {
   unitLevels: Record<UnitKind, number>;
   progress: Record<string, number>; // niveles completados por época
   survival: Record<string, { waves: number; score: number }>;
+  stars: Record<string, number[]>; // mejores estrellas por nivel
 }
 
 const SAVE_KEY = 'tcubefight-save-v1';
@@ -112,6 +88,7 @@ export function defaultSave(): SaveData {
     unitLevels: { infantry: 1, archer: 1, flyer: 1, heavy: 1 },
     progress: {},
     survival: {},
+    stars: {},
   };
 }
 

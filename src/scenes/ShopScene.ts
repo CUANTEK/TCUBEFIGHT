@@ -1,8 +1,10 @@
 import Phaser from 'phaser';
-import { BASE_STATS, ERAS, KINDS, KIND_COLORS, KIND_LABEL, loadSave, upgradeCost, writeSave } from '../data';
-import { drawEraBackground } from '../game/Art';
+import { BASE_STATS, ERAS, KINDS, KIND_LABEL, loadSave, upgradeCost, writeSave } from '../data';
 import { audio } from '../audio';
-import { button, panel, popText, txt } from '../ui';
+import { unitSprite } from '../game/Units';
+import { button, confetti, fit, icon, menuBackdrop, panel, pill, popText, rays, ribbon, txt } from '../ui';
+
+const TONE = { infantry: '#ff8d8d', archer: '#8fd0ff', flyer: '#a4f58a', heavy: '#ffe27a' };
 
 export class ShopScene extends Phaser.Scene {
   constructor() {
@@ -12,52 +14,55 @@ export class ShopScene extends Phaser.Scene {
   create() {
     audio.playMusic('menu');
     const save = loadSave();
-    const eraIndex: number = this.registry.get('eraIndex') ?? 0;
-    const era = ERAS[eraIndex];
-    drawEraBackground(this, era, 0, 0, 720, 1280, 1000);
+    const era = ERAS[this.registry.get('eraIndex') ?? 0];
+    menuBackdrop(this, era.id, 0.4);
 
-    txt(this, 360, 90, 'MEJORAS', 72, '#ffd23f', 12);
-    this.add.image(300, 175, 'coin');
-    const coinsT = txt(this, 380, 175, `${save.coins}`, 44, '#ffd23f');
-    txt(this, 360, 225, 'Sube el nivel base de cada tipo de unidad', 22, '#ffffff', 5);
+    ribbon(this, 360, 72, 460, 'MEJORAS', 'orange', 54);
+    pill(this, 372, 168, 220, 56);
+    icon(this, 280, 168, 'ic_coin', 70);
+    fit(txt(this, 390, 168, `${save.coins}`, 34, '#ffe27a', 7), 140);
 
     KINDS.forEach((k, i) => {
-      const y = 340 + i * 190;
-      panel(this, 360, y, 650, 165, 0xfff3d6);
-      const g = this.add.graphics();
-      g.fillStyle(KIND_COLORS[k], 1).fillRoundedRect(50, y - 70, 18, 140, 8);
-      this.add.image(140, y - 5, `u_${era.id}_${k}_p`).setScale(1.2);
-      txt(this, 330, y - 48, `${era.unitNames[k]}`, 32, '#ffffff', 7);
-      txt(this, 330, y - 12, KIND_LABEL[k], 22, '#' + KIND_COLORS[k].toString(16).padStart(6, '0'), 6);
+      const y = 316 + i * 214;
+      panel(this, 360, y, 670, 202, 'night');
+      rays(this, 128, y - 4, 160, Phaser.Display.Color.HexStringToColor(TONE[k]).color, 0.5);
+      unitSprite(this, 128, y + 58, era.id, k, 'p', k === 'heavy' ? 0.85 : 1.25);
+      icon(this, 236, y - 56, `block_${k}`, 44);
+      const name = fit(txt(this, 0, y - 56, era.unitNames[k], 32, TONE[k], 7), 200);
+      name.setOrigin(0, 0.5).setX(264);
       const lvl = save.unitLevels[k];
-      const mult = 1 + 0.15 * (lvl - 1);
       const s = BASE_STATS[k];
-      const lvT = txt(this, 330, y + 26, `NV ${lvl}`, 30, '#7cf3ff', 7);
-      const stT = txt(this, 330, y + 58, `Vida ${Math.round(s.hp * mult)} · Daño ${Math.round(s.atk * mult)}`, 20, '#ffffff', 5);
+      const now = 1 + 0.15 * (lvl - 1);
+      txt(this, 218, y - 14, `Nivel ${lvl} · ${KIND_LABEL[k]}`, 21, '#ffffff', 5).setOrigin(0, 0.5);
+      const stat = (row: number, ic: string, base: number, col: string) => {
+        icon(this, 234, y + 22 + row * 36, ic, 32);
+        txt(this, 258, y + 22 + row * 36, `${Math.round(base * now)}`, 23, '#ffffff', 5).setOrigin(0, 0.5);
+        txt(this, 322, y + 22 + row * 36, `+${Math.max(1, Math.round(base * 0.15))}`, 21, col, 5).setOrigin(0, 0.5);
+      };
+      stat(0, 'ic_heart', s.hp, '#a4f58a');
+      stat(1, 'ic_swords', s.atk, '#a4f58a');
+
       const cost = upgradeCost(lvl);
-      const b = button(this, 570, y, 170, 90, `${cost}`, 0x4ee06b, () => {
+      const buy = () => {
         const sv = loadSave();
         const c = upgradeCost(sv.unitLevels[k]);
         if (sv.coins < c) {
-          popText(this, 570, y - 40, '¡Faltan monedas!', '#ff6b6b', 26);
+          popText(this, 552, y - 40, '¡Faltan monedas!', '#ff8d8d', 26);
           audio.invalid();
           return;
         }
         sv.coins -= c;
         sv.unitLevels[k] += 1;
         writeSave(sv);
-        popText(this, 570, y - 40, '¡NIVEL UP!', '#4ee06b', 30);
+        popText(this, 360, y - 30, '¡NIVEL ARRIBA!', '#a4f58a', 48);
+        confetti(this, 128, y, 22);
         audio.upgrade();
-        this.time.delayedCall(350, () => this.scene.restart());
-      }, 32);
-      this.add.image(510, y + 2, 'coin').setScale(0.55);
-      b.label.x = 18;
+        this.time.delayedCall(900, () => this.scene.restart());
+      };
+      const b = button(this, 556, y, 200, 108, `${cost}`, 'green', buy, 36, 'ic_coin');
       b.setEnabled(save.coins >= cost);
-      void lvT;
-      void stT;
     });
-    void coinsT;
 
-    button(this, 360, 1190, 400, 100, 'VOLVER', 0xff8c42, () => this.scene.start('Menu'), 40, 'back');
+    button(this, 360, 1204, 280, 92, 'VOLVER', 'orange', () => this.scene.start('Menu'), 34, 'g_back');
   }
 }

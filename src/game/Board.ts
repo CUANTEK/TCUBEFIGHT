@@ -8,6 +8,7 @@ export type Cell = [number, number]; // [fila, columna]
 export interface Piece {
   cells: Cell[];
   kind: UnitKind;
+  painted?: boolean; // ya se gastó pintura en ella: seguir cambiando es gratis
   w: number;
   h: number;
 }

@@ -33,5 +33,8 @@ npm run android:open
 ## Estructura
 - `src/data.ts`: épocas, estadísticas, guardado.
 - `src/game/Board.ts`: lógica del tablero y piezas.
-- `src/game/Art.ts`: arte procedural cartoon (sustituible por PNG con las mismas claves).
+- `public/assets/`: personajes animados, escenarios, interfaz, música y efectos (licencias en `CREDITOS.md`).
+- `src/game/Units.ts`: animaciones y tamaños de las unidades. `src/ui.ts`: botones, paneles y listones.
+- `tools/arte/`: scripts con los que se generaron los recursos (requieren los paquetes citados en `CREDITOS.md`).
+- Pintura: tocar una pieza sin arrastrarla cambia su color; se empieza con 3 y se gana con combos y oleadas.
 - `src/scenes/`: Menú, Juego, Mejoras.

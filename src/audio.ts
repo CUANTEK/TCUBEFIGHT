@@ -1,7 +1,8 @@
 /**
- * Audio 100% sintetizado con Web Audio (sin archivos): música por época y efectos.
- * Ventajas: pesa 0 KB, funciona sin conexión y no tiene problemas de licencias.
+ * Música por época (archivos en bucle exacto) y efectos: muestras grabadas con
+ * respaldo sintetizado mientras cargan.
  */
+import { SFX } from './game/assetlist';
 import type { UnitKind } from './data';
 
 type Wave = OscillatorType;
@@ -16,67 +17,19 @@ interface ToneOpts {
   filter?: number;
 }
 
-interface Theme {
-  bpm: number;
-  root: number; // nota MIDI de la tónica
-  scale: number[]; // semitonos de la escala
-  prog: number[]; // grado de la escala por compás (8 compases)
-  lead: Wave;
-  leadVol: number;
-  leadLen: number; // duración relativa de cada nota de la melodía
-  bass: Wave;
-  bassPattern: string; // 16 pasos: x = nota, o = quinta, . = silencio
-  kick: string;
-  snare: string;
-  hat: string;
-  tom?: string;
-  arp?: Wave;
-  pad?: Wave;
-  seed: number;
-}
-
-const MAJ = [0, 2, 4, 5, 7, 9, 11];
-const MIN = [0, 2, 3, 5, 7, 8, 10];
-const DOR = [0, 2, 3, 5, 7, 9, 10];
-const PENTA = [0, 2, 4, 7, 9];
-
-const THEMES: Record<string, Theme> = {
-  menu: {
-    bpm: 112, root: 60, scale: MAJ, prog: [0, 4, 5, 3, 0, 4, 3, 4],
-    lead: 'square', leadVol: 0.07, leadLen: 0.7, bass: 'triangle', bassPattern: 'x...x.o.x...x.o.',
-    kick: 'x.......x.......', snare: '....x.......x...', hat: '..x...x...x...x.', arp: 'triangle', seed: 7,
-  },
-  piedra: {
-    bpm: 104, root: 57, scale: PENTA, prog: [0, 0, 3, 2, 0, 0, 3, 4],
-    lead: 'sine', leadVol: 0.12, leadLen: 0.35, bass: 'triangle', bassPattern: 'x..x..x.x..x..o.',
-    kick: 'x..x..x.x..x....', snare: '', hat: '', tom: '....x..x....x.xx', seed: 3,
-  },
-  castillos: {
-    bpm: 116, root: 50, scale: DOR, prog: [0, 6, 5, 4, 0, 6, 3, 4],
-    lead: 'sawtooth', leadVol: 0.045, leadLen: 0.45, bass: 'triangle', bassPattern: 'x...o...x...o...',
-    kick: 'x.......x.......', snare: '....x.......x..x', hat: 'x.x.x.x.x.x.x.x.', arp: 'square', seed: 11,
-  },
-  actualidad: {
-    bpm: 128, root: 52, scale: MIN, prog: [0, 5, 2, 6, 0, 5, 3, 4],
-    lead: 'square', leadVol: 0.06, leadLen: 0.6, bass: 'square', bassPattern: 'x.x.x.x.x.x.o.o.',
-    kick: 'x...x...x...x...', snare: '....x.......x...', hat: 'xxxxxxxxxxxxxxxx', seed: 19,
-  },
-  futuro: {
-    bpm: 120, root: 53, scale: MIN, prog: [0, 5, 3, 6, 0, 5, 3, 4],
-    lead: 'sawtooth', leadVol: 0.05, leadLen: 0.8, bass: 'sawtooth', bassPattern: 'xxo.xxo.xxo.xxo.',
-    kick: 'x...x...x...x...', snare: '....x.......x...', hat: '..x...x...x...x.', arp: 'sawtooth', pad: 'sawtooth', seed: 29,
-  },
+/** Pistas grabadas (public/assets/music): segundos que dura una vuelta exacta. */
+const LOOPS: Record<string, number> = {
+  menu: 60.95238,
+  piedra: 68.57143,
+  castillos: 57.31343,
+  actualidad: 54.85714,
+  futuro: 61.93548,
+  supervivencia: 95.8,
 };
+const LOOP_FROM = 0.05;
+const MUSIC_VOL = 0.5;
 
 const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
-
-function rng(seed: number) {
-  let s = seed * 9301 + 49297;
-  return () => {
-    s = (s * 9301 + 49297) % 233280;
-    return s / 233280;
-  };
-}
 
 const SETTINGS_KEY = 'tcubefight-audio-v1';
 
@@ -86,12 +39,9 @@ class AudioEngine {
   private musicGain!: GainNode;
   private sfxGain!: GainNode;
   private noiseBuf?: AudioBuffer;
-  private timer?: number;
-  private theme?: Theme;
   private themeName = '';
-  private melody: (number | null)[] = [];
-  private step = 0;
-  private nextTime = 0;
+  private track?: { src: AudioBufferSourceNode; gain: GainNode };
+  private samples: Record<string, AudioBuffer> = {};
   private last: Record<string, number> = {};
   musicOn = true;
   sfxOn = true;
@@ -117,7 +67,7 @@ class AudioEngine {
       const comp = this.ctx.createDynamicsCompressor();
       this.master.connect(comp).connect(this.ctx.destination);
       this.musicGain = this.ctx.createGain();
-      this.musicGain.gain.value = this.musicOn ? 0.55 : 0;
+      this.musicGain.gain.value = this.musicOn ? MUSIC_VOL : 0;
       this.musicGain.connect(this.master);
       this.sfxGain = this.ctx.createGain();
       this.sfxGain.gain.value = this.sfxOn ? 0.9 : 0;
@@ -126,7 +76,8 @@ class AudioEngine {
       this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noiseBuf.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-      if (this.themeName) this.startScheduler();
+      for (const n of SFX) this.fetchBuffer(`assets/sfx/${n}.mp3`).then((b) => b && (this.samples[n] = b));
+      if (this.themeName) this.startTrack(this.themeName);
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
   }
@@ -141,7 +92,7 @@ class AudioEngine {
 
   toggleMusic() {
     this.musicOn = !this.musicOn;
-    if (this.ctx) this.musicGain.gain.setTargetAtTime(this.musicOn ? 0.55 : 0, this.ctx.currentTime, 0.05);
+    if (this.ctx) this.musicGain.gain.setTargetAtTime(this.musicOn ? MUSIC_VOL : 0, this.ctx.currentTime, 0.05);
     this.save();
     return this.musicOn;
   }
@@ -163,7 +114,7 @@ class AudioEngine {
   /** Baja la música (pausa) o la regresa. */
   duck(on: boolean) {
     if (!this.ctx || !this.musicOn) return;
-    this.musicGain.gain.setTargetAtTime(on ? 0.15 : 0.55, this.ctx.currentTime, 0.1);
+    this.musicGain.gain.setTargetAtTime(on ? 0.14 : MUSIC_VOL, this.ctx.currentTime, 0.1);
   }
 
   // ------------------------------------------------------------ primitivas
@@ -229,6 +180,7 @@ class AudioEngine {
   // ------------------------------------------------------------ efectos
   click() {
     if (!this.gate('click', 40)) return;
+    if (this.sample('confirm', 0.55)) return;
     this.tone(900, 0.06, { type: 'square', vol: 0.09, slideTo: 1300 });
   }
   pick() {
@@ -237,6 +189,7 @@ class AudioEngine {
   }
   place() {
     if (!this.gate('place', 30)) return;
+    this.sample('land', 0.5, 1.3);
     this.tone(220, 0.1, { type: 'triangle', vol: 0.3, slideTo: 110 });
     this.noise(0.06, { vol: 0.12, freq: 900 });
   }
@@ -246,6 +199,7 @@ class AudioEngine {
   }
   clear(lines: number) {
     if (!this.gate('clear', 60)) return;
+    this.sample('gem', 0.6, 1 + lines * 0.08);
     const base = 72 + Math.min(lines - 1, 4) * 2;
     this.notes([base, base + 4, base + 7, base + 12], 0.05, 0.18, { type: 'square', vol: 0.1, filter: 4000 });
     this.noise(0.35, { vol: 0.08, freq: 5000, type: 'highpass' });
@@ -264,15 +218,18 @@ class AudioEngine {
   }
   hit(heavy = false) {
     if (!this.gate('hit', 45)) return;
+    if (this.sample(heavy ? 'impact' : 'hit', heavy ? 0.6 : 0.4)) return;
     this.noise(0.07, { vol: 0.13, freq: heavy ? 600 : 1400, type: 'bandpass' });
     this.tone(heavy ? 140 : 220, 0.07, { type: 'triangle', vol: 0.12, slideTo: heavy ? 70 : 120 });
   }
   shoot(enemy: boolean) {
     if (!this.gate(enemy ? 'shootE' : 'shoot', 55)) return;
+    if (this.sample('shoot', 0.28, enemy ? 0.75 : 1.1)) return;
     this.tone(enemy ? 900 : 1400, 0.09, { type: 'square', vol: 0.05, slideTo: enemy ? 300 : 500, filter: 3500 });
   }
   enemyDie() {
     if (!this.gate('edie', 50)) return;
+    this.sample('kill', 0.5);
     this.tone(500, 0.1, { type: 'sine', vol: 0.16, slideTo: 1100 });
     this.noise(0.08, { vol: 0.08, freq: 3000, type: 'highpass' });
   }
@@ -282,10 +239,12 @@ class AudioEngine {
   }
   coin() {
     if (!this.gate('coin', 70)) return;
+    if (this.sample('coin', 0.35)) return;
     this.notes([88, 93], 0.06, 0.12, { type: 'square', vol: 0.06 });
   }
   baseHit() {
     if (!this.gate('base', 120)) return;
+    this.sample('impact', 0.7, 0.7);
     this.tone(110, 0.25, { type: 'sine', vol: 0.35, slideTo: 50 });
     this.noise(0.18, { vol: 0.12, freq: 500 });
   }
@@ -296,12 +255,14 @@ class AudioEngine {
   }
   boom() {
     if (!this.ctx || !this.sfxOn) return;
+    this.sample('big_kill', 0.9);
     this.noise(1.0, { vol: 0.5, freq: 3000, sweepTo: 80 });
     this.tone(90, 0.7, { type: 'sine', vol: 0.45, slideTo: 30 });
     this.notes([72, 76, 79, 84], 0.09, 0.3, { type: 'square', vol: 0.09, filter: 3000 });
   }
   waveStart() {
     if (!this.ctx || !this.sfxOn) return;
+    this.sample('boss', 0.45);
     const t = this.ctx.currentTime;
     this.tone(mtof(57), 0.25, { type: 'sawtooth', vol: 0.12, filter: 1400, when: t });
     this.tone(mtof(64), 0.5, { type: 'sawtooth', vol: 0.12, filter: 1400, when: t + 0.22 });
@@ -332,112 +293,74 @@ class AudioEngine {
   }
   upgrade() {
     if (!this.ctx || !this.sfxOn) return;
+    this.sample('level_up', 0.6);
     this.notes([67, 71, 74, 79, 83], 0.05, 0.18, { type: 'square', vol: 0.08, filter: 4000 });
+  }
+
+  paint() {
+    if (!this.gate('paint', 60)) return;
+    this.sample('gem', 0.5);
+    this.notes([79, 83, 86], 0.035, 0.12, { type: 'triangle', vol: 0.12 });
+  }
+
+  private async fetchBuffer(url: string): Promise<AudioBuffer | null> {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) return null;
+      return await this.ctx!.decodeAudioData(await r.arrayBuffer());
+    } catch {
+      return null;
+    }
+  }
+
+  /** Reproduce una muestra; devuelve false si aún no ha cargado. */
+  private sample(name: string, vol = 0.5, rate = 1): boolean {
+    const buf = this.samples[name];
+    if (!buf || !this.ctx) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate * (0.94 + Math.random() * 0.12);
+    const g = this.ctx.createGain();
+    g.gain.value = vol;
+    src.connect(g).connect(this.sfxGain);
+    src.start();
+    return true;
   }
 
   // ------------------------------------------------------------ música
   playMusic(name: string) {
     if (this.themeName === name) return;
     this.themeName = name;
-    this.theme = THEMES[name] ?? THEMES.menu;
-    this.melody = this.composeMelody(this.theme);
-    this.step = 0;
-    if (this.ctx) this.startScheduler();
+    if (this.ctx) this.startTrack(name);
   }
 
   stopMusic() {
     this.themeName = '';
-    if (this.timer) window.clearInterval(this.timer);
-    this.timer = undefined;
+    this.fadeOut(0.4);
   }
 
-  /** Melodía generada a partir de la progresión (determinista por tema). */
-  private composeMelody(th: Theme): (number | null)[] {
-    const r = rng(th.seed);
-    const rhythms = ['x.x.x..xx.x.x...', 'x..x..x.x.x.xx..', 'x.xxx.x.x...x.x.', 'x...x.x.xx.xx...'];
-    const phrase = (bars: number[]) => {
-      const out: (number | null)[] = [];
-      let deg = 2;
-      for (const chord of bars) {
-        const rh = rhythms[Math.floor(r() * rhythms.length)];
-        for (let i = 0; i < 16; i++) {
-          if (rh[i] !== 'x') {
-            out.push(null);
-            continue;
-          }
-          const chordTones = [chord, chord + 2, chord + 4];
-          if (i % 4 === 0) deg = chordTones[Math.floor(r() * 3)] + (r() < 0.3 ? 7 : 0);
-          else deg += Math.floor(r() * 5) - 2;
-          deg = Math.max(-2, Math.min(9, deg));
-          const n = th.scale.length;
-          const oct = Math.floor(deg / n);
-          const idx = ((deg % n) + n) % n;
-          out.push(th.root + 12 + oct * 12 + th.scale[idx]);
-        }
-      }
-      return out;
-    };
-    const p = th.prog;
-    const a = phrase([p[0], p[1]]);
-    const b = phrase([p[2], p[3]]);
-    const c = phrase([p[6], p[7]]);
-    return [...a, ...b, ...a, ...c];
+  private fadeOut(secs: number) {
+    if (!this.track || !this.ctx) return;
+    const { src, gain } = this.track;
+    this.track = undefined;
+    gain.gain.setTargetAtTime(0, this.ctx.currentTime, secs / 3);
+    src.stop(this.ctx.currentTime + secs * 2);
   }
 
-  private startScheduler() {
-    if (!this.ctx) return;
-    if (this.timer) window.clearInterval(this.timer);
-    this.nextTime = this.ctx.currentTime + 0.1;
-    this.timer = window.setInterval(() => this.schedule(), 25);
-  }
-
-  private chordRoot(th: Theme, bar: number, extra = 0) {
-    const deg = th.prog[bar % th.prog.length] + extra;
-    const n = th.scale.length;
-    return th.root + Math.floor(deg / n) * 12 + th.scale[deg % n];
-  }
-
-  private schedule() {
-    if (!this.ctx || !this.theme) return;
-    const th = this.theme;
-    const sixteenth = 60 / th.bpm / 4;
-    while (this.nextTime < this.ctx.currentTime + 0.15) {
-      const t = this.nextTime;
-      const s = this.step % 16;
-      const bar = Math.floor(this.step / 16) % 8;
-      const d = this.musicGain;
-      const root = this.chordRoot(th, bar);
-      // batería
-      if (th.kick[s] === 'x') {
-        this.tone(150, 0.18, { type: 'sine', vol: 0.5, slideTo: 45, when: t, dest: d });
-      }
-      if (th.snare[s] === 'x') this.noise(0.14, { vol: 0.22, freq: 1800, type: 'bandpass', when: t, dest: d });
-      if (th.hat[s] === 'x') this.noise(0.04, { vol: 0.07, freq: 8000, type: 'highpass', when: t, dest: d });
-      if (th.tom && th.tom[s] === 'x') this.tone(s % 2 ? 180 : 130, 0.2, { type: 'sine', vol: 0.3, slideTo: 80, when: t, dest: d });
-      // bajo
-      const bp = th.bassPattern[s];
-      if (bp === 'x' || bp === 'o') {
-        const m = (bp === 'o' ? root + 7 : root) - 12;
-        this.tone(mtof(m), sixteenth * 1.8, { type: th.bass, vol: 0.22, filter: 900, when: t, dest: d });
-      }
-      // arpegio
-      if (th.arp && s % 2 === 0) {
-        const tones = [0, 2, 4, 7];
-        const deg = th.prog[bar] + tones[(s / 2) % 4];
-        const n = th.scale.length;
-        const m = th.root + 12 + Math.floor(deg / n) * 12 + th.scale[deg % n];
-        this.tone(mtof(m), sixteenth * 0.9, { type: th.arp, vol: 0.03, filter: 2500, when: t, dest: d });
-      }
-      // colchón de acordes
-      if (th.pad && s === 0) {
-        for (const e of [0, 2, 4]) this.tone(mtof(this.chordRoot(th, bar, e)), sixteenth * 15, { type: th.pad, vol: 0.025, attack: 0.3, filter: 1200, when: t, dest: d });
-      }
-      // melodía
-      const note = this.melody[this.step % this.melody.length];
-      if (note) this.tone(mtof(note), sixteenth * 2 * th.leadLen + 0.05, { type: th.lead, vol: th.leadVol, filter: 3500, when: t, dest: d });
-      this.nextTime += sixteenth;
-      this.step++;
-    }
+  private async startTrack(name: string) {
+    this.fadeOut(0.6);
+    const buf = await this.fetchBuffer(`assets/music/${name}.mp3`);
+    // si mientras cargaba se cambió de pantalla, esta pista ya no toca
+    if (!buf || !this.ctx || this.themeName !== name || this.track) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.loopStart = LOOP_FROM;
+    src.loopEnd = Math.min(buf.duration, LOOP_FROM + (LOOPS[name] ?? buf.duration));
+    const gain = this.ctx.createGain();
+    src.connect(gain).connect(this.musicGain);
+    src.start();
+    this.track = { src, gain };
   }
 }
 
