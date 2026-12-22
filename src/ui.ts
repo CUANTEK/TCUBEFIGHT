@@ -224,7 +224,8 @@ export function creditsPopup(scene: Phaser.Scene) {
   const rb = ribbon(scene, 360, 250, 460, 'CRÉDITOS', 'orange', 46);
   const body = [
     'MÚSICA (adaptada a bucle)',
-    'Alexandr Zhelanov (CC BY 3.0 / 4.0): Heroes Theme · So, let see, what you can · Heroic Minority · Epic Fall · Battle 2',
+    'Alexandr Zhelanov (CC BY 3.0 / 4.0): So, let see, what you can · Heroic Minority · Epic Fall · Battle 2 · low-fi · Futuristic junk',
+    'Johan Brodd (CC BY 3.0): A wintertale',
     'Matthew Pablo (CC BY 3.0): Red Doors 2.0',
     'Zander Noriega (CC BY 3.0): Fight Them Until We Cant',
     'Obtenida de opengameart.org\ncreativecommons.org/licenses/by/3.0\ncreativecommons.org/licenses/by/4.0',

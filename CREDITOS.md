@@ -5,7 +5,10 @@
 | Personajes, dinosaurios, tanques y robots 3D | Quaternius (quaternius.com) | CC0 |
 | Árboles, edificios, vehículos y base espacial 3D | Kenney (kenney.nl) | CC0 |
 | Efectos de sonido | Kenney | CC0 |
-| `music/menu.mp3`: "Heroes Theme" | Alexandr Zhelanov, OpenGameArt | CC BY 3.0 |
+| `music/menu_piedra.mp3` | Compuesta para este juego (`tools/arte/compose.py`, sonidos de GeneralUser GS de S. Christian Collins) | Propia |
+| `music/menu_castillos.mp3`: "A wintertale" | Johan Brodd, OpenGameArt | CC BY 3.0 |
+| `music/menu_actualidad.mp3`: "low-fi" | Alexandr Zhelanov, opengameart.org/content/low-fi | CC BY 3.0 |
+| `music/menu_futuro.mp3`: "Futuristic junk" | Alexandr Zhelanov, opengameart.org/content/futuristicjunk | CC BY 3.0 |
 | `music/piedra.mp3`: "So, let see, what you can" | Alexandr Zhelanov, OpenGameArt | CC BY 3.0 |
 | `music/castillos.mp3`: "Heroic Minority" | Alexandr Zhelanov, OpenGameArt | CC BY 3.0 |
 | `music/actualidad.mp3`: "Epic Fall" | Alexandr Zhelanov, opengameart.org/content/epic-fall | CC BY 3.0 |

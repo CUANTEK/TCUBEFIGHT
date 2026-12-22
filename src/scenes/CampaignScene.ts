@@ -18,10 +18,10 @@ export class CampaignScene extends Phaser.Scene {
   }
 
   create() {
-    audio.playMusic('menu');
     const save = loadSave();
     const eraIndex: number = this.registry.get('eraIndex') ?? 0;
     const era = ERAS[eraIndex];
+    audio.playMusic(`menu_${era.id}`); // cada época tiene su tema
     const unlocked = eraUnlocked(save, eraIndex);
     const done = Math.min(save.progress[era.id] ?? 0, LEVELS_PER_ERA);
     menuBackdrop(this, era.id, 0.2);

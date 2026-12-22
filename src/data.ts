@@ -86,6 +86,7 @@ export interface SaveData {
   chests: Record<string, number[]>; // cofres de estrellas ya abiertos (0-4 por zona, 5 = el grande)
   eraOpen: Record<string, boolean>; // épocas abiertas cuando cada una tenía 5 niveles
   mapV: number;
+  paintHelp: boolean; // ya abrió la explicación del botón COLOR
 }
 
 const SAVE_KEY = 'tcubefight-save-v1';
@@ -105,6 +106,7 @@ export function defaultSave(): SaveData {
     chests: {},
     eraOpen: {},
     mapV: 2,
+    paintHelp: false,
   };
 }
 
@@ -145,6 +147,14 @@ export function upgradeCost(lvl: number): number {
 export function eraUnlocked(save: SaveData, eraIndex: number): boolean {
   if (eraIndex === 0 || save.eraOpen[ERAS[eraIndex].id]) return true;
   return (save.progress[ERAS[eraIndex - 1].id] ?? 0) >= LEVELS_PER_ERA;
+}
+
+/** Época que muestran los menús: la elegida si ya está abierta; si no, la más avanzada. */
+export function menuEra(save: SaveData, chosen: number | undefined): number {
+  if (chosen !== undefined && eraUnlocked(save, chosen)) return chosen;
+  let last = 0;
+  while (last < ERAS.length - 1 && eraUnlocked(save, last + 1)) last++;
+  return last;
 }
 
 // ---------- Premios ----------

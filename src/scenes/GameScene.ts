@@ -159,6 +159,7 @@ export class GameScene extends Phaser.Scene {
   private lastFlash = 0;
   private paintT!: Phaser.GameObjects.Text;
   private paintBtn!: Phaser.GameObjects.Container;
+  private paintBadge?: Phaser.GameObjects.Container;
   private dragStart = new Phaser.Math.Vector2();
 
   private baseHp = BASE_MAX_HP;
@@ -228,6 +229,7 @@ export class GameScene extends Phaser.Scene {
     this.boss = null;
     this.bossBar = undefined;
     this.coach = undefined;
+    this.paintBadge = undefined;
     this.tutStep = 0;
     this.blocking = false;
     this.wasShielded = false;
@@ -287,8 +289,13 @@ export class GameScene extends Phaser.Scene {
       z.on('pointerdown', (p: Phaser.Input.Pointer) => this.startDrag(i, p));
     }
     // Pintura: tocar una pieza (sin arrastrar) cambia su color
-    this.paintBtn = roundButton(this, SIDE_X, 748, 84, 'purple', 'ic_palette', () => popText(this, 360, 1130, 'Toca una pieza para cambiar su color', '#ffe27a', 28)).setDepth(20);
+    this.paintBtn = roundButton(this, SIDE_X, 748, 84, 'purple', 'ic_palette', () => this.paintHelp()).setDepth(20);
     this.paintBtn.add((this.paintT = txt(this, 28, 30, '', 30, '#ffffff', 7)));
+    if (loadSave().tutorial && !loadSave().paintHelp) {
+      const b = this.add.container(SIDE_X - 34, 716, [this.add.image(0, 0, 'round_red').setDisplaySize(40, 42), txt(this, 0, -2, '?', 28, '#ffffff', 5)]).setDepth(22);
+      this.tweens.add({ targets: b, y: '-=8', yoyo: true, repeat: -1, duration: 320 });
+      this.paintBadge = b;
+    }
     txt(this, SIDE_X, 804, 'COLOR', 20, '#ffffff', 5);
     this.drawPaint();
     // Poder especial de la época
@@ -1508,7 +1515,41 @@ export class GameScene extends Phaser.Scene {
     this.scene.start(this.mode === 'campaign' ? 'Campaign' : 'Survival');
   }
 
-  private togglePause() {
+  /** Explica para qué sirve cambiar el color; la batalla se detiene mientras se lee. */
+  private paintHelp() {
+    if (this.over || this.paused || this.tutStep) return;
+    this.togglePause(true);
+    const sv = loadSave();
+    if (!sv.paintHelp) {
+      sv.paintHelp = true;
+      writeSave(sv);
+      this.paintBadge?.destroy();
+      this.paintBadge = undefined;
+    }
+    const rb = ribbon(this, 360, 250, 580, 'CAMBIAR COLOR', 'purple', 44);
+    const o = this.add.container(0, 0).setDepth(2000);
+    o.add([this.add.rectangle(360, 640, 720, 1280, 0x000000, 0.7).setInteractive(), panel(this, 360, 640, 640, 800, 'night'), rb.g, rb.t]);
+    o.add(txt(this, 360, 344, 'El color de la pieza decide\nqué tropa sale a pelear', 32, '#ffe27a', 7));
+    KINDS.forEach((k, i) => {
+      const x = 126 + i * 156;
+      const u = unitSprite(this, x, 580, this.era.id, k, 'p', 0.8);
+      o.add([this.add.image(x, 446, `block_${k}`).setDisplaySize(62, 62), u, fit(txt(this, x, 606, ['CERCA', 'LEJOS', 'VUELA', 'FUERTE'][i], 24, '#ffffff', 6), 140)]);
+      if (i < 3) o.add(this.add.image(x + 78, 446, 'g_play').setDisplaySize(30, 32));
+    });
+    o.add([
+      fit(txt(this, 360, 682, '1. Toca una pieza de abajo SIN arrastrarla', 27, '#ffffff', 6), 560),
+      fit(txt(this, 360, 726, '2. Sigue tocando hasta el color que quieras', 27, '#ffffff', 6), 560),
+      fit(txt(this, 360, 770, '3. Arrástrala al tablero', 27, '#ffffff', 6), 560),
+      txt(this, 360, 838, 'Ejemplo: ¿vienen enemigos voladores?\nPonla azul o verde', 26, '#a4f58a', 6),
+      icon(this, 118, 922, 'ic_palette', 62),
+      fit(txt(this, 384, 922, `Tienes ${this.paint}. Cada pieza gasta 1.\nGanas más con combos y oleadas`, 25, '#ffffff', 6), 450),
+    ]);
+    o.add(button(this, 360, 1036, 340, 108, '¡ENTENDIDO!', 'green', () => this.togglePause(), 40));
+    this.overlay = o;
+  }
+
+  /** `silent` detiene el juego sin mostrar el menú de pausa. */
+  private togglePause(silent = false) {
     if (this.over) return;
     this.paused = !this.paused;
     this.cancelDrag();
@@ -1516,6 +1557,7 @@ export class GameScene extends Phaser.Scene {
       this.tweens.pauseAll();
       this.time.paused = true;
       audio.duck(true);
+      if (silent) return;
       this.overlay = this.add.container(0, 0).setDepth(2000);
       const dim = this.add.rectangle(360, 640, 720, 1280, 0x000000, 0.6).setInteractive();
       const rb = ribbon(this, 360, 400, 440, 'PAUSA', 'purple', 58);

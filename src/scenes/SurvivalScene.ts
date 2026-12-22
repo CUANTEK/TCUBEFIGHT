@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ERAS, eraUnlocked, loadSave } from '../data';
+import { ERAS, eraUnlocked, loadSave, menuEra } from '../data';
 import { audio } from '../audio';
 import { unitSprite } from '../game/Units';
 import { ERA_SKIN, button, fit, icon, menuBackdrop, picture, ribbon, txt } from '../ui';
@@ -11,9 +11,10 @@ export class SurvivalScene extends Phaser.Scene {
   }
 
   create() {
-    audio.playMusic('menu');
+    const shown = ERAS[menuEra(loadSave(), this.registry.get('eraIndex'))];
+    audio.playMusic(`menu_${shown.id}`);
     const save = loadSave();
-    menuBackdrop(this, ERAS[this.registry.get('eraIndex') ?? 0].id, 0.5);
+    menuBackdrop(this, shown.id, 0.5);
     ribbon(this, 360, 70, 600, 'SUPERVIVENCIA', 'red', 46);
 
     ERAS.forEach((era, i) => {

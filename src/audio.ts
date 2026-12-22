@@ -19,7 +19,10 @@ interface ToneOpts {
 
 /** Pistas grabadas (public/assets/music): segundos que dura una vuelta exacta. */
 const LOOPS: Record<string, number> = {
-  menu: 100.93,
+  menu_piedra: 62.6087,
+  menu_castillos: 76.24,
+  menu_actualidad: 31.87,
+  menu_futuro: 64.05,
   piedra: 94.27,
   castillos: 91.36,
   actualidad: 119.5,

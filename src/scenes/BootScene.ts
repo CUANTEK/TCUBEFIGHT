@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ERAS, KINDS } from '../data';
+import { ERAS, KINDS, loadSave, menuEra } from '../data';
 import { ICONS, UI } from '../game/assetlist';
 import { FRAME, bossKey, createUnitAnims, unitKey } from '../game/Units';
 import { txt } from '../ui';
@@ -38,6 +38,7 @@ export class BootScene extends Phaser.Scene {
   create() {
     for (const era of ERAS) for (const kind of KINDS) for (const s of ['p', 'e'] as const) createUnitAnims(this, unitKey(era.id, kind, s));
     for (const era of ERAS) createUnitAnims(this, bossKey(era.id));
+    this.registry.set('eraIndex', menuEra(loadSave(), undefined));
     this.scene.start('Menu');
   }
 }

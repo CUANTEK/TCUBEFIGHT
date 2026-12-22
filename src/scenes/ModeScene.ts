@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ERAS, UnitKind } from '../data';
+import { ERAS, UnitKind, loadSave, menuEra } from '../data';
 import { audio } from '../audio';
 import { unitSprite } from '../game/Units';
 import { PanelSkin, button, icon, menuBackdrop, picture, ribbon, txt } from '../ui';
@@ -11,8 +11,8 @@ export class ModeScene extends Phaser.Scene {
   }
 
   create() {
-    audio.playMusic('menu');
-    const era = ERAS[this.registry.get('eraIndex') ?? 0];
+    const era = ERAS[menuEra(loadSave(), this.registry.get('eraIndex'))];
+    audio.playMusic(`menu_${era.id}`);
     menuBackdrop(this, era.id, 0.45);
 
     const card = (y: number, skin: PanelSkin, tone: 'purple' | 'red', ic: string, title: string, desc: string, cast: [number, UnitKind, 'p' | 'e'][], target: string) => {

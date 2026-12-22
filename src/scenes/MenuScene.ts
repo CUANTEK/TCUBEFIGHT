@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { CHEST_GOAL, ERAS, KINDS, chestCoins, claimDaily, dailyReady, loadSave, playerLevel, upgradeCost, writeSave, xpForLevel } from '../data';
+import { CHEST_GOAL, ERAS, KINDS, chestCoins, claimDaily, dailyReady, loadSave, playerLevel, upgradeCost, writeSave, xpForLevel, menuEra } from '../data';
 import { audio } from '../audio';
 import { unitSprite } from '../game/Units';
 import { audioToggles, bar, button, creditsPopup, fit, icon, menuBackdrop, pill, popText, pulse, rays, rewardPopup, roundButton, txt } from '../ui';
@@ -11,9 +11,9 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create() {
-    audio.playMusic('menu');
     const save = loadSave();
-    const era = ERAS[this.registry.get('eraIndex') ?? 0];
+    const era = ERAS[menuEra(loadSave(), this.registry.get('eraIndex'))];
+    audio.playMusic(`menu_${era.id}`);
     menuBackdrop(this, era.id);
 
     // Nivel y monedas

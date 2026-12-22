@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { BASE_STATS, ERAS, KINDS, KIND_LABEL, loadSave, upgradeCost, writeSave } from '../data';
+import { BASE_STATS, ERAS, KINDS, KIND_LABEL, loadSave, upgradeCost, writeSave, menuEra } from '../data';
 import { audio } from '../audio';
 import { unitSprite } from '../game/Units';
 import { button, confetti, fit, icon, menuBackdrop, panel, pill, popText, rays, ribbon, txt } from '../ui';
@@ -12,9 +12,9 @@ export class ShopScene extends Phaser.Scene {
   }
 
   create() {
-    audio.playMusic('menu');
     const save = loadSave();
-    const era = ERAS[this.registry.get('eraIndex') ?? 0];
+    const era = ERAS[menuEra(loadSave(), this.registry.get('eraIndex'))];
+    audio.playMusic(`menu_${era.id}`);
     menuBackdrop(this, era.id, 0.4);
 
     ribbon(this, 360, 72, 460, 'MEJORAS', 'orange', 54);
