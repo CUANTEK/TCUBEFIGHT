@@ -28,7 +28,7 @@ export class ModeScene extends Phaser.Scene {
       txt(this, 360, y - 124, desc, 25, '#ffffff', 7);
       button(this, 360, y + 196, 320, 104, 'JUGAR', 'green', go, 48, 'g_play');
     };
-    card(330, 'purple', 'purple', 'ic_map', 'CAMPAÑA', 'Viaja por 4 épocas y conquístalas', [[130, 'archer', 'p'], [250, 'infantry', 'p'], [530, 'heavy', 'e']], 'Campaign');
+    card(330, 'purple', 'purple', 'ic_map', 'CAMPAÑA', 'Conquista tu época y descubre la siguiente', [[130, 'archer', 'p'], [250, 'infantry', 'p'], [530, 'heavy', 'e']], 'Campaign');
     card(860, 'red', 'red', 'ic_skull', 'SUPERVIVENCIA', 'Oleadas sin fin: ¡rompe tu récord!', [[160, 'heavy', 'p'], [390, 'infantry', 'e'], [490, 'archer', 'e'], [590, 'flyer', 'e']], 'Survival');
 
     button(this, 360, 1200, 280, 92, 'VOLVER', 'orange', () => this.scene.start('Menu'), 34, 'g_back');

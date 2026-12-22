@@ -23,12 +23,12 @@ export class SurvivalScene extends Phaser.Scene {
       const { img } = picture(this, 360, y, 680, 226, `battle_${era.id}`, ok ? ERA_SKIN[i] : 'lock', 0.62);
       this.add.rectangle(360, y - 2, 634, 176, 0x120a34, ok ? 0.28 : 0.6);
       const u = unitSprite(this, 126, y + 74, era.id, 'heavy', 'e', 1.15);
-      txt(this, 350, y - 52, era.name.toUpperCase(), 32, '#ffe27a', 8);
+      txt(this, 350, y - 52, ok ? era.name.toUpperCase() : '? ? ?', 32, ok ? '#ffe27a' : '#b9b2d8', 8);
       if (!ok) {
-        img.setTint(0x777799);
-        u.stop().setTintFill(0x1c1333);
+        img.setTint(0x1d1640);
+        u.stop().setTintFill(0x07040f);
         icon(this, 580, y - 4, 'ic_lock', 92);
-        fit(txt(this, 350, y + 20, `Termina la campaña de\n${ERAS[i - 1].name}`, 22, '#ffffff', 6), 300);
+        fit(txt(this, 350, y + 20, eraUnlocked(save, i - 1) ? `Termina la campaña de\n${ERAS[i - 1].name}` : 'Época sin descubrir', 22, '#ffffff', 6), 300);
         return;
       }
       const rec = save.survival[era.id];

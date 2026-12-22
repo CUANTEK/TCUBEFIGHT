@@ -6,12 +6,15 @@ Juego vertical (móvil primero, también PC) estilo cartoon: puzzle tipo **Block
 - Arrastra una de las 3 piezas al tablero 6x6. Filas y columnas completas explotan.
 - Cada bloque explotado carga el medidor de su color; con 4 cargas sale una unidad:
   - Rojo = tierra · Azul = distancia · Verde = voladora · Amarillo = pesada.
-- Combo (2+ líneas a la vez) = unidades **élite**.
+- Combo (2+ líneas a la vez) = tropas **ya fusionadas**.
+- 3 tropas iguales se **fusionan** en una mucho más fuerte (hasta ★★★).
+- Entre oleadas se elige 1 de 3 **cartas** con ventajas para esa partida.
 - Si ninguna pieza cabe: el tablero se limpia y la base pierde vida.
-- Monedas (bloques + enemigos) y XP se usan en **Mejoras** para subir el nivel base de cada unidad.
+- Monedas (bloques + enemigos) y XP se usan en **Mejoras**: tropas (con habilidad en los niveles 5 y 10) y base (muralla, poder, fortuna, guardia).
 
 ## Épocas
 Edad de Piedra → Castillos → Actualidad → Futurista (25 niveles cada una). Hay jefe cada 5 niveles y un titán en el 25.
+Cada época queda oculta hasta completar los 25 niveles de la anterior.
 Con 3 estrellas en los 5 niveles de una zona se abre un cofre; con 3 en los 25, el cofre grande.
 **Supervivencia** guarda un récord distinto por época.
 

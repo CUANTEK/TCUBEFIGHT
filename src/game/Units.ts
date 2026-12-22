@@ -3,7 +3,7 @@ import type { UnitKind } from '../data';
 import META from './units.json';
 
 /** Hojas de sprites: cuadros 0-7 caminar, 8-15 atacar. Miran a la derecha. */
-export const FRAME = 168;
+export const FRAME = 200;
 const meta = META as Record<string, { h: number; cx: number; by: number }>;
 
 const BODY_H: Record<UnitKind, number> = { infantry: 84, archer: 84, flyer: 72, heavy: 118 };
@@ -12,7 +12,7 @@ const MAX_FRAME: Record<UnitKind, number> = { infantry: 140, archer: 134, flyer:
 export type Side = 'p' | 'e';
 export const unitKey = (era: string, kind: UnitKind, side: Side) => `u_${era}_${kind}_${side}`;
 
-/** Hoja grande (cuadros de 336) para los jefes. */
+/** Hoja grande (cuadros de 400) para los jefes. */
 export const bossKey = (era: string) => `u_${era}_boss`;
 
 /** Orienta el sprite sin que "salte" (el origen se refleja junto con la imagen). */

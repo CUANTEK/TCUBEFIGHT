@@ -1,13 +1,13 @@
 import Phaser from 'phaser';
-import { BIG_CHEST, ERAS, LEVELS_PER_ERA, ZONE, ZONES, eraUnlocked, isBossLevel, isTitanLevel, levelStars, loadSave, openStarChest, starChest, writeSave } from '../data';
+import { canUpgrade, levelForce, playerForce, BIG_CHEST, ERAS, LEVELS_PER_ERA, ZONE, ZONES, eraUnlocked, isBossLevel, isTitanLevel, levelStars, loadSave, openStarChest, starChest, writeSave } from '../data';
 import { audio } from '../audio';
 import { bossKey, unitSprite } from '../game/Units';
-import { Button, ERA_SKIN, INK, button, fit, icon, menuBackdrop, panel, pill, popText, pulse, rewardPopup, ribbon, roundButton, txt } from '../ui';
+import { bar, rays, Button, ERA_SKIN, INK, button, fit, icon, menuBackdrop, panel, pill, popText, pulse, rewardPopup, ribbon, roundButton, txt } from '../ui';
 
 // El mapa vive en x = 2000..2720 y lo muestra una cámara propia que se desliza
 const MX = 2000;
 const VIEW_Y = 282;
-const VIEW_H = 796;
+const VIEW_H = 800;
 const STEP = 158;
 const CHEST_GAP = 190;
 
@@ -17,12 +17,48 @@ export class CampaignScene extends Phaser.Scene {
     super('Campaign');
   }
 
+  /** Época sin descubrir: todo en sombras, sin contar nada de ella. */
+  private hidden(eraIndex: number) {
+    const save = loadSave();
+    const era = ERAS[eraIndex];
+    const prev = ERAS[eraIndex - 1];
+    this.add.image(360, 640, `menu_${era.id}`).setTintFill(0x140d2e);
+    this.add.image(360, 640, `menu_${era.id}`).setTint(0x2a2150).setAlpha(0.55);
+    rays(this, 360, 620, 900, 0x8a6cff, 0.25);
+    ribbon(this, 360, 66, 440, 'CAMPAÑA', 'purple', 48);
+    panel(this, 360, 205, 500, 136, 'lock');
+    txt(this, 360, 202, '? ? ?', 60, '#b9b2d8', 10);
+    roundButton(this, 62, 202, 92, 'orange', 'g_back', () => {
+      this.registry.set('eraIndex', eraIndex - 1);
+      this.scene.restart();
+    });
+    (['archer', 'heavy', 'infantry'] as const).forEach((k, i) => {
+      const u = unitSprite(this, 150 + i * 210, 800, era.id, k, 'p', i === 1 ? 1.9 : 1.7).stop();
+      u.setTintFill(0x07040f);
+      this.tweens.add({ targets: u, scaleY: u.scaleY * 1.03, yoyo: true, repeat: -1, duration: 900 + i * 130 });
+    });
+    const q = txt(this, 360, 440, '?', 190, '#8a6cff', 18);
+    this.tweens.add({ targets: q, y: 424, yoyo: true, repeat: -1, duration: 900, ease: 'Sine.InOut' });
+    const done = Math.min(save.progress[prev.id] ?? 0, LEVELS_PER_ERA);
+    const open = eraUnlocked(save, eraIndex - 1);
+    panel(this, 360, 990, 620, 210, 'night');
+    icon(this, 112, 966, 'ic_lock', 84);
+    fit(txt(this, 400, 940, 'ÉPOCA SIN DESCUBRIR', 34, '#ffe27a', 8), 440);
+    fit(txt(this, 400, 984, open ? `Completa los ${LEVELS_PER_ERA} niveles de ${prev.name}` : 'Completa la época anterior', 24, '#ffffff', 6), 440);
+    if (open) {
+      bar(this, 400, 1034, 420, 'purple', 26).set(done / LEVELS_PER_ERA);
+      txt(this, 400, 1033, `${done}/${LEVELS_PER_ERA}`, 22, '#ffffff', 6);
+    }
+    button(this, 360, 1178, 300, 100, 'VOLVER', 'orange', () => this.scene.start('Mode'), 38, 'g_back');
+  }
+
   create() {
     const save = loadSave();
     const eraIndex: number = this.registry.get('eraIndex') ?? 0;
     const era = ERAS[eraIndex];
-    audio.playMusic(`menu_${era.id}`); // cada época tiene su tema
     const unlocked = eraUnlocked(save, eraIndex);
+    if (!unlocked) return this.hidden(eraIndex);
+    audio.playMusic(`menu_${era.id}`); // cada época tiene su tema
     const done = Math.min(save.progress[era.id] ?? 0, LEVELS_PER_ERA);
     menuBackdrop(this, era.id, 0.2);
 
@@ -113,6 +149,7 @@ export class CampaignScene extends Phaser.Scene {
             selected = l;
             this.tweens.add({ targets: hero, x: s.x - 4, y: s.y - 24, duration: 260, ease: 'Sine.Out' });
             play?.label.setText(label(l));
+            showForce();
           });
       } else {
         const i = s.chest!;
@@ -187,15 +224,19 @@ export class CampaignScene extends Phaser.Scene {
     // ---- pie
     const f = this.add.graphics();
     f.fillStyle(INK, 1).fillRect(0, VIEW_Y - 5, 720, 5).fillRect(0, VIEW_Y + VIEW_H, 720, 5);
-    if (unlocked) {
-      play = button(this, 400, 1170, 560, 130, label(selected), 'green', () => this.scene.start('Game', { eraIndex, mode: 'campaign', level: selected }), 46, 'ic_swords');
-      pulse(this, play);
-    } else {
-      panel(this, 400, 1170, 560, 150, 'lock');
-      icon(this, 180, 1168, 'ic_lock', 80);
-      txt(this, 430, 1148, 'BLOQUEADA', 36, '#ff9a9a', 8);
-      fit(txt(this, 430, 1188, `Vence al titán de ${ERAS[eraIndex - 1].name}`, 24, '#ffffff', 6), 380);
-    }
-    roundButton(this, 66, 1170, 96, 'orange', 'g_back', () => this.scene.start('Mode'));
+    // Fuerza: compara tus mejoras con lo que pide el nivel
+    const force = playerForce(save);
+    const need = txt(this, 400, 1112, '', 25, '#ffffff', 6);
+    const showForce = () => {
+      const f = levelForce(eraIndex, selected);
+      const weak = force < f * 0.95;
+      fit(need.setScale(1).setText(weak ? `Tu fuerza ${force} · pide ${f}  ¡MEJORA!` : `Tu fuerza ${force} · pide ${f}`), 460).setColor(weak ? '#ff8d8d' : '#a4f58a');
+    };
+    showForce();
+    play = button(this, 372, 1190, 450, 118, label(selected), 'green', () => this.scene.start('Game', { eraIndex, mode: 'campaign', level: selected }), 38, 'ic_swords');
+    pulse(this, play);
+    const up = roundButton(this, 656, 1190, 100, 'orange', 'ic_hammer', () => this.scene.start('Shop'));
+    if (canUpgrade(save)) this.tweens.add({ targets: up, angle: { from: -7, to: 7 }, yoyo: true, repeat: -1, duration: 260 });
+    roundButton(this, 66, 1190, 96, 'orange', 'g_back', () => this.scene.start('Mode'));
   }
 }

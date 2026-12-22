@@ -229,8 +229,7 @@ export function creditsPopup(scene: Phaser.Scene) {
     'Matthew Pablo (CC BY 3.0): Red Doors 2.0',
     'Zander Noriega (CC BY 3.0): Fight Them Until We Cant',
     'Obtenida de opengameart.org\ncreativecommons.org/licenses/by/3.0\ncreativecommons.org/licenses/by/4.0',
-    'ARTE 3D Y SONIDOS: Quaternius y Kenney (CC0)',
-    'ÍCONOS: Fluent Emoji, Microsoft (MIT)',
+    'SONIDOS: Kenney (CC0)',
   ].join('\n\n');
   const t = scene.add.text(360, 620, body, { fontFamily: 'Arial, sans-serif', fontSize: '24px', color: '#ffffff', align: 'center', wordWrap: { width: 520 } }).setOrigin(0.5);
   c.add([scene.add.rectangle(360, 640, 720, 1280, 0x0b0826, 0.75).setInteractive(), panel(scene, 360, 640, 620, 780, 'purple'), rb.g, rb.t, t]);

@@ -44,26 +44,26 @@ export const ERAS: Era[] = [
   {
     id: 'piedra',
     name: 'Edad de Piedra',
-    unitNames: { infantry: 'Dino', archer: 'Yeti', flyer: 'Abejorro', heavy: 'Triceratops' },
-    enemyNames: { infantry: 'Raptor', archer: 'Hongo', flyer: 'Pterodáctilo', heavy: 'T-Rex' },
+    unitNames: { infantry: 'Cavernícola', archer: 'Lancera', flyer: 'Ptero', heavy: 'Mamut' },
+    enemyNames: { infantry: 'Raptor', archer: 'Hongo', flyer: 'Murciélago', heavy: 'T-Rex' },
   },
   {
     id: 'castillos',
     name: 'Era de Castillos',
-    unitNames: { infantry: 'Pirata', archer: 'Mago', flyer: 'Dragoncito', heavy: 'Ninja' },
+    unitNames: { infantry: 'Caballero', archer: 'Mago', flyer: 'Dragoncito', heavy: 'Coloso' },
     enemyNames: { infantry: 'Esqueleto', archer: 'Demonio', flyer: 'Espectro', heavy: 'Orco' },
   },
   {
     id: 'actualidad',
     name: 'Actualidad',
-    unitNames: { infantry: 'Recluta', archer: 'Soldado', flyer: 'Dron', heavy: 'Tanque' },
-    enemyNames: { infantry: 'Zombi', archer: 'Zombi bazuca', flyer: 'Murciélago', heavy: 'Tanque rojo' },
+    unitNames: { infantry: 'Policía', archer: 'Soldado', flyer: 'Dron', heavy: 'Tanque' },
+    enemyNames: { infantry: 'Zombi', archer: 'Zombi bazuca', flyer: 'Vampiro', heavy: 'Zombi gigante' },
   },
   {
     id: 'futuro',
     name: 'Futurista',
-    unitNames: { infantry: 'Ranastronauta', archer: 'Robot láser', flyer: 'Dron láser', heavy: 'Mecha rana' },
-    enemyNames: { infantry: 'Alien', archer: 'Robot rosa', flyer: 'Medusa', heavy: 'Mecha flamenco' },
+    unitNames: { infantry: 'Astronauta', archer: 'Robot láser', flyer: 'Platillo', heavy: 'Mecha' },
+    enemyNames: { infantry: 'Alien', archer: 'Robot rosa', flyer: 'Medusa', heavy: 'Mecha alien' },
   },
 ];
 
@@ -84,7 +84,7 @@ export interface SaveData {
   dailyStreak: number;
   tutorial: boolean; // ya vio el tutorial
   chests: Record<string, number[]>; // cofres de estrellas ya abiertos (0-4 por zona, 5 = el grande)
-  eraOpen: Record<string, boolean>; // épocas abiertas cuando cada una tenía 5 niveles
+  perks: Record<Perk, number>; // mejoras de la base
   mapV: number;
   paintHelp: boolean; // ya abrió la explicación del botón COLOR
 }
@@ -104,7 +104,7 @@ export function defaultSave(): SaveData {
     dailyStreak: 0,
     tutorial: false,
     chests: {},
-    eraOpen: {},
+    perks: { wall: 0, power: 0, fortune: 0, guard: 0 },
     mapV: 2,
     paintHelp: false,
   };
@@ -114,11 +114,7 @@ export function loadSave(): SaveData {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return defaultSave();
-    const old = JSON.parse(raw);
-    const save: SaveData = { ...defaultSave(), ...old };
-    // antes cada época tenía 5 niveles: quien ya las había abierto las conserva
-    if (!old.mapV) for (let i = 1; i < ERAS.length; i++) if ((save.progress[ERAS[i - 1].id] ?? 0) >= 5) save.eraOpen[ERAS[i].id] = true;
-    return save;
+    return { ...defaultSave(), ...JSON.parse(raw) };
   } catch {
     return defaultSave();
   }
@@ -141,12 +137,12 @@ export function xpForLevel(lvl: number): number {
 }
 
 export function upgradeCost(lvl: number): number {
-  return Math.round(40 * Math.pow(lvl, 1.5));
+  return Math.round((55 * Math.pow(lvl, 1.5)) / 5) * 5;
 }
 
 export function eraUnlocked(save: SaveData, eraIndex: number): boolean {
-  if (eraIndex === 0 || save.eraOpen[ERAS[eraIndex].id]) return true;
-  return (save.progress[ERAS[eraIndex - 1].id] ?? 0) >= LEVELS_PER_ERA;
+  if (eraIndex === 0) return true;
+  return eraUnlocked(save, eraIndex - 1) && (save.progress[ERAS[eraIndex - 1].id] ?? 0) >= LEVELS_PER_ERA;
 }
 
 /** Época que muestran los menús: la elegida si ya está abierta; si no, la más avanzada. */
@@ -156,6 +152,44 @@ export function menuEra(save: SaveData, chosen: number | undefined): number {
   while (last < ERAS.length - 1 && eraUnlocked(save, last + 1)) last++;
   return last;
 }
+
+// ---------- Mejoras ----------
+export type Perk = 'wall' | 'power' | 'fortune' | 'guard';
+export const PERKS: Perk[] = ['wall', 'power', 'fortune', 'guard'];
+export const PERK_MAX = 15;
+export const PERK_INFO: Record<Perk, { name: string; icon: string; tone: string; desc: (l: number) => string }> = {
+  wall: { name: 'Muralla', icon: 'ic_shield', tone: '#8fd0ff', desc: (l) => `Vida de tu base: ${100 + 10 * l}` },
+  power: { name: 'Poder', icon: 'ic_bolt', tone: '#ffb05a', desc: (l) => `Daño del poder: +${15 * l}%` },
+  fortune: { name: 'Fortuna', icon: 'ic_coin', tone: '#ffe27a', desc: (l) => `Monedas por partida: +${6 * l}%` },
+  guard: { name: 'Guardia', icon: 'ic_swords', tone: '#a4f58a', desc: (l) => `Tropas al empezar: ${Math.ceil(l / 3)}` },
+};
+export const perkCost = (l: number) => Math.round((90 * Math.pow(l + 1, 1.6)) / 5) * 5;
+
+/** Habilidades que se ganan al subir de nivel cada tropa. */
+export const SKILL_LEVELS = [5, 10] as const;
+export const SKILLS: Record<UnitKind, [string, string]> = {
+  infantry: ['Golpe giratorio', 'Crítico x2'],
+  archer: ['Doble tiro', 'Crítico x2'],
+  flyer: ['Robavida', 'Crítico x2'],
+  heavy: ['Empujón', 'Crítico x2'],
+};
+
+export const levelMult = (lvl: number) => 1 + 0.15 * (lvl - 1);
+/** Fuerza del jugador, comparable con la recomendada de cada nivel. */
+export const playerForce = (save: SaveData) =>
+  Math.round(25 * KINDS.reduce((a, k) => a + levelMult(save.unitLevels[k]), 0) + 3 * PERKS.reduce((a, p) => a + (save.perks[p] ?? 0), 0));
+/** Nivel de tropas con el que cada nivel de campaña resulta parejo. */
+const GEAR = [
+  [1, 6],
+  [6, 9],
+  [9, 12],
+  [12, 15],
+];
+export const levelForce = (eraIndex: number, level: number) => {
+  const [a, b] = GEAR[eraIndex];
+  const t = (level - 1) / (LEVELS_PER_ERA - 1);
+  return Math.round((100 * levelMult(a + (b - a) * t) * (isTitanLevel(level) ? 1.06 : 1)) / 5) * 5;
+};
 
 // ---------- Premios ----------
 /** Estrellas de un nivel (los niveles ganados antes de que existieran cuentan como 1). */
@@ -208,32 +242,32 @@ export function claimDaily(save: SaveData): { coins: number; day: number } {
 
 /** Dificultad de campaña, ajustada con partidas simuladas. */
 export const DIFFICULTY = {
-  // fuerza enemiga en el primer y el último nivel de cada época
-  power: [
-    [0.82, 1.5],
-    [1.5, 1.9],
-    [1.9, 2.3],
-    [2.25, 2.6],
+  // fuerza enemiga frente a unas tropas del nivel recomendado, al inicio y al final de cada época
+  edge: [
+    [0.95, 1.6],
+    [1.5, 1.6],
+    [1.6, 1.7],
+    [1.7, 1.75],
   ],
-  survivalPower: [0.82, 1.04, 1.26, 1.48],
-  wavePower: 0.04,
+  survivalPower: [1, 1.25, 1.5, 1.75],
+  wavePower: 0.22, // cuánto crece por oleada (el ejército se fusiona y también crece)
 };
 
 export const isBossLevel = (level: number) => level % ZONE === 0;
 export const isTitanLevel = (level: number) => level === LEVELS_PER_ERA;
 
 export function levelWaves(level: number): number {
-  if (level === 1) return 2;
-  if (isTitanLevel(level)) return 4;
-  if (isBossLevel(level)) return 3;
-  return level % ZONE === 4 ? 4 : 3;
+  if (level <= 2) return 2 + level;
+  if (isTitanLevel(level)) return 6;
+  return level % ZONE === 4 ? 6 : 5;
 }
 
 /** Fuerza de los enemigos: sube durante la época y da un respiro después de cada jefe. */
 export function levelPower(eraIndex: number, level: number): number {
-  const [a, b] = DIFFICULTY.power[eraIndex];
-  const wave = isTitanLevel(level) ? 1.03 : isBossLevel(level) ? 0.95 : level % ZONE === 1 && level > 1 ? 0.94 : 1;
-  return (a + ((b - a) * (level - 1)) / (LEVELS_PER_ERA - 1)) * wave;
+  const [a, b] = DIFFICULTY.edge[eraIndex];
+  const t = Math.min(1, (level - 1) / (eraIndex ? LEVELS_PER_ERA - 1 : 11)); // la primera época enseña y luego aprieta
+  const rest = isTitanLevel(level) ? 0.98 : isBossLevel(level) ? 0.95 : level % ZONE === 1 && level > 1 ? 0.92 : 1;
+  return (levelForce(eraIndex, level) / 100) * (a + (b - a) * t) * rest;
 }
 
 /** Niveles con horda especial. */
@@ -246,3 +280,6 @@ export function levelTheme(level: number): 'flyer' | 'heavy' | 'infantry' | null
 export function eraMult(eraIndex: number): number {
   return 1 + 0.6 * eraIndex;
 }
+
+/** ¿Hay alguna mejora que ya se pueda pagar? */
+export const canUpgrade = (save: SaveData) => KINDS.some((k) => save.coins >= upgradeCost(save.unitLevels[k])) || PERKS.some((p) => (save.perks[p] ?? 0) < PERK_MAX && save.coins >= perkCost(save.perks[p] ?? 0));

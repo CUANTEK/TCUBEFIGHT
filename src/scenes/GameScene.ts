@@ -3,6 +3,10 @@ import { Coach } from '../game/Coach';
 import {
   BASE_STATS,
   DIFFICULTY,
+  Perk,
+  SKILL_LEVELS,
+  levelMult,
+  upgradeCost,
   ZONE,
   extraPaint,
   isBossLevel,
@@ -48,7 +52,8 @@ interface Unit {
   spr: Phaser.GameObjects.Sprite;
   ring: Phaser.GameObjects.Image;
   alive: boolean;
-  elite: boolean;
+  rank: number; // 0-2: cada fusión de 3 iguales sube uno
+  badge?: Phaser.GameObjects.Container;
   phase: number;
   boss: boolean;
   special: number; // segundos para el siguiente golpe especial (jefe)
@@ -88,7 +93,10 @@ const ENERGY_PER_UNIT = 4;
 const PAINT_START = 3;
 const PAINT_MAX = 5;
 const RALLY_X = 400; // hasta dónde avanzan entre oleadas
-const ARMY_MAX = 14; // tropas propias a la vez en el campo
+const ARMY_MAX = 9; // tropas propias a la vez en el campo
+const RANK_POWER = [1, 3.3, 11]; // fuerza de cada rango (3 iguales → 1 mejor)
+const RANK_SIZE = [1, 1.2, 1.42];
+const HOLD_X = 520; // hasta dónde persiguen mientras el portal tiene escudo
 const POWER_CELLS = 60; // celdas limpiadas para cargar el poder
 const POWER_XY = [SIDE_X, 880] as const;
 const STREAK_GRACE = 3; // piezas sin limpiar que aguanta la racha
@@ -102,16 +110,25 @@ const trayScale = (p: Piece) => Math.min(0.66, 82 / (p.h * CELL), 190 / (p.w * C
 
 /** Qué lanza cada unidad a distancia: textura, tamaño y tinte. */
 const SHOTS: Record<string, [string, number, number?]> = {
-  piedra_p: ['ic_snow', 34],
-  piedra_e: ['ic_mushroom', 36],
-  castillos_p: ['ic_sparkles', 40],
+  piedra_p: ['ic_rock', 30],
+  piedra_e: ['glow', 32, 0x9dff6a],
+  castillos_p: ['glow', 36, 0x5ff0ff],
   castillos_e: ['ic_fire', 38],
   actualidad_p: ['glow', 26, 0xffe27a],
   actualidad_e: ['ic_rocket', 40],
   futuro_p: ['glow', 34, 0x5ff0ff],
   futuro_e: ['glow', 34, 0xff5fd0],
 };
-const BASE_MAX_HP = 100;
+
+type Buffs = { kind: Record<UnitKind, number>; coins: number; speed: number; armor: number; need: number };
+interface Card {
+  id: string;
+  title: string;
+  desc: string;
+  icon: string;
+  tone: 'red' | 'blue' | 'green' | 'purple' | 'orange';
+  apply: () => void;
+}
 
 export class GameScene extends Phaser.Scene {
   private era!: Era;
@@ -162,7 +179,10 @@ export class GameScene extends Phaser.Scene {
   private paintBadge?: Phaser.GameObjects.Container;
   private dragStart = new Phaser.Math.Vector2();
 
-  private baseHp = BASE_MAX_HP;
+  private baseMax = 100;
+  private baseHp = 100;
+  private buffs!: Buffs;
+  cards: Card[] | null = null; // cartas en pantalla
   private baseImg!: Phaser.GameObjects.Image;
   private portalImg!: Phaser.GameObjects.Image;
   private portalSwirl!: Phaser.GameObjects.Container;
@@ -199,6 +219,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   init(data: { eraIndex: number; mode: Mode; level: number }) {
+    cachedSave = null;
     this.eraIndex = data.eraIndex ?? 0;
     this.era = ERAS[this.eraIndex];
     this.mode = data.mode ?? 'campaign';
@@ -208,7 +229,10 @@ export class GameScene extends Phaser.Scene {
     this.pieces = [null, null, null];
     this.pieceViews = [null, null, null];
     this.energy = { infantry: 0, archer: 0, flyer: 0, heavy: 0 };
-    this.baseHp = BASE_MAX_HP;
+    this.baseMax = 100 + 10 * this.perk('wall');
+    this.baseHp = this.baseMax;
+    this.buffs = { kind: { infantry: 1, archer: 1, flyer: 1, heavy: 1 }, coins: 1, speed: 1, armor: 1, need: ENERGY_PER_UNIT };
+    this.cards = null;
     this.wave = 0;
     this.totalWaves = this.mode === 'campaign' ? levelWaves(this.level) : Infinity;
     this.spawnQueue = [];
@@ -241,6 +265,10 @@ export class GameScene extends Phaser.Scene {
     // el jefe protege el portal en el último nivel de cada época
     this.bossPending = this.mode === 'campaign' && isBossLevel(this.level);
     cachedSave = null;
+  }
+
+  private perk(p: Perk) {
+    return loadSaveCached().perks?.[p] ?? 0;
   }
 
   create() {
@@ -319,6 +347,8 @@ export class GameScene extends Phaser.Scene {
     this.lastCount = -1;
     this.refillPieces();
     this.showPreview();
+    // Guardia: tropas gratis al empezar
+    for (let i = 0; i < Math.ceil(this.perk('guard') / 3); i++) this.time.delayedCall(2500 + i * 350, () => this.spawnPlayer(KINDS[i % 4], 0));
     if (!loadSave().tutorial) this.time.delayedCall(2300, () => this.startTutorial());
 
     const intro = this.mode === 'campaign' ? `${this.era.name}\nNivel ${this.level}${isTitanLevel(this.level) ? '\n¡TITÁN FINAL!' : isBossLevel(this.level) ? '\n¡JEFE!' : { none: '', flyer: '\n¡Horda voladora!', heavy: '\n¡Horda de gigantes!', infantry: '\n¡Estampida!' }[levelTheme(this.level) ?? 'none']}` : `${this.era.name}\nSupervivencia`;
@@ -351,7 +381,7 @@ export class GameScene extends Phaser.Scene {
     fit(this.hudWave.setText(this.mode === 'campaign' ? `NIVEL ${this.level} · OLEADA ${n}/${this.totalWaves}` : `OLEADA ${n}`), 280);
     this.hudScore.setText(`${this.score} pts`);
     fit(this.hudCoins.setText(`${this.coinsEarned}`), 100);
-    const pct = Math.max(0, this.baseHp / BASE_MAX_HP);
+    const pct = Math.max(0, this.baseHp / this.baseMax);
     this.hpBar.fill.setTexture(pct > 0.35 ? 'bar_green' : 'bar_red');
     this.hpBar.set(pct);
     this.danger.setVisible(pct > 0 && pct <= 0.35);
@@ -394,7 +424,7 @@ export class GameScene extends Phaser.Scene {
     const g = this.meterG;
     g.clear();
     KINDS.forEach((k, i) => {
-      for (let p = 0; p < ENERGY_PER_UNIT; p++) {
+      for (let p = 0; p < this.buffs.need; p++) {
         const px = CARD_X - 39 + p * 20;
         const y = cardY(i) + 23;
         const on = p < this.energy[k];
@@ -462,8 +492,8 @@ export class GameScene extends Phaser.Scene {
       });
     else if (step === 4)
       this.coach.show({
-        text: 'Rojo pelea de cerca\nAzul dispara de lejos\nVerde vuela\nAmarillo es lento pero muy fuerte',
-        y: 460,
+        text: 'Rojo pelea de cerca\nAzul dispara de lejos\nVerde vuela\nAmarillo es lento pero muy fuerte\n¡3 tropas iguales se FUSIONAN en una mejor!',
+        y: 450,
         holes: [{ x: 2, y: cardY(0) - 58, w: 108, h: 474 }],
         next,
       });
@@ -478,7 +508,7 @@ export class GameScene extends Phaser.Scene {
       this.coach.show({
         text:
           this.mode === 'campaign'
-            ? 'Ganas si destruyes el PORTAL o vences todas las oleadas. Pierdes si TU BASE llega a 0'
+            ? 'Resiste las oleadas. En la última cae el escudo del PORTAL: ¡destrúyelo! Pierdes si TU BASE llega a 0'
             : 'Aguanta todas las oleadas que puedas. Pierdes si TU BASE llega a 0',
         y: 900,
         holes: [{ x: 560, y: 286, w: 158, h: 336 }, { x: 440, y: 4, w: 276, h: 56 }],
@@ -687,7 +717,7 @@ export class GameScene extends Phaser.Scene {
     return true;
   }
 
-  /** Cada limpieza seguida multiplica puntos; cada 3 regala una unidad élite. */
+  /** Cada limpieza seguida multiplica puntos; cada 3 regala una tropa ya fusionada. */
   private onStreak() {
     if (this.streak < 2) return;
     this.streakView.setVisible(true);
@@ -695,8 +725,8 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: this.streakView, scale: { from: 1.5, to: 1 }, duration: 300, ease: 'Back.Out' });
     this.coinsEarned += this.streak;
     if (this.streak % 3 === 0) {
-      popText(this, 360, BOARD_Y + 350, `¡RACHA x${this.streak}! Élite gratis`, '#ffb05a', 40);
-      this.time.delayedCall(700, () => this.spawnPlayer(Phaser.Utils.Array.GetRandom(KINDS), true));
+      popText(this, 360, BOARD_Y + 350, `¡RACHA x${this.streak}! Tropa gratis`, '#ffb05a', 40);
+      this.time.delayedCall(700, () => this.spawnPlayer(Phaser.Utils.Array.GetRandom(KINDS), 1));
     }
   }
 
@@ -743,7 +773,7 @@ export class GameScene extends Phaser.Scene {
     this.drawPower();
     const [tex, name] = POWERS[this.era.id];
     popText(this, 360, 210, name, '#ffb05a', 58);
-    const dmg = 75 * eraMult(this.eraIndex) * (1 + 0.05 * (playerLevel(loadSaveCached().xp) - 1));
+    const dmg = 75 * eraMult(this.eraIndex) * (1 + 0.05 * (playerLevel(loadSaveCached().xp) - 1)) * (1 + 0.15 * this.perk('power')) * (this.mode === 'campaign' ? levelPower(this.eraIndex, this.level) : 1);
     foes.forEach((u, n) => {
       const m = icon(this, u.x - 170, -60, tex, 96).setDepth(930);
       if (tex === 'ic_rocket') m.setAngle(100);
@@ -771,7 +801,7 @@ export class GameScene extends Phaser.Scene {
 
   // ------------------------------------------------------------------ JEFE
   private spawnBoss() {
-    const u = this.makeUnit(1, 'heavy', false);
+    const u = this.makeUnit(1, 'heavy', 0);
     const camp = this.mode === 'campaign';
     const tier = camp ? Math.ceil(this.level / ZONE) : Math.min(4, this.wave / 5);
     const titan = tier === 5;
@@ -827,7 +857,7 @@ export class GameScene extends Phaser.Scene {
       if (o.hp <= 0) this.killUnit(o);
     }
     if (u.tier >= 2 && this.units.filter((o) => o.alive && o.side === 1).length < 8) {
-      for (let i = 0; i < (titan ? 2 : 1); i++) this.makeUnit(1, titan && i ? 'archer' : 'infantry', false);
+      for (let i = 0; i < (titan ? 2 : 1); i++) this.makeUnit(1, titan && i ? 'archer' : 'infantry', 0);
       popText(this, 330, 330, '¡Refuerzos!', '#ff9a8a', 30);
     }
     if (u.tier >= 3) {
@@ -903,7 +933,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.cameras.main.shake(120 + res.lines * 60, 0.004 * res.lines);
     audio.clear(res.lines);
-    const coins = res.cells.length;
+    const coins = Math.ceil(res.cells.length / 2);
     this.coinsEarned += coins;
     this.score += res.cells.length * 10 * res.lines * Math.max(1, this.streak + 1);
     const praise = ['¡BIEN!', '¡GENIAL!', '¡INCREÍBLE!', '¡BRUTAL!'][Math.min(3, res.lines - 1)];
@@ -917,15 +947,15 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(520, () => {
       for (const k of KINDS) {
         this.energy[k] += gained[k];
-        while (this.energy[k] >= ENERGY_PER_UNIT) {
-          this.energy[k] -= ENERGY_PER_UNIT;
-          this.spawnPlayer(k, false);
+        while (this.energy[k] >= this.buffs.need) {
+          this.energy[k] -= this.buffs.need;
+          this.spawnPlayer(k, 0);
         }
       }
       if (res.lines >= 2) {
-        // Unidad élite del color dominante
+        // Tropa ya fusionada del color dominante
         const best = KINDS.reduce((a, b) => (gained[b] > gained[a] ? b : a));
-        for (let n = 1; n < res.lines; n++) this.spawnPlayer(best, true);
+        for (let n = 1; n < res.lines; n++) this.spawnPlayer(best, 1);
       }
       this.drawMeters();
       this.updateHud();
@@ -971,24 +1001,28 @@ export class GameScene extends Phaser.Scene {
     const em = eraMult(this.eraIndex);
     if (side === 0) {
       const lvl = loadSaveCached().unitLevels[kind];
-      return em * (1 + 0.15 * (lvl - 1));
+      return em * levelMult(lvl);
     }
     if (this.mode === 'survival') return em * DIFFICULTY.survivalPower[this.eraIndex] * (1 + 0.07 * (this.wave - 1)) * Math.pow(1.1, Math.max(0, this.wave - 8));
     return em * levelPower(this.eraIndex, this.level) * (1 + DIFFICULTY.wavePower * (this.wave - 1));
   }
 
-  private makeUnit(side: 0 | 1, kind: UnitKind, elite: boolean): Unit {
+  private makeUnit(side: 0 | 1, kind: UnitKind, rank: number, atX?: number): Unit {
     const s = BASE_STATS[kind];
-    const m = this.unitMult(side, kind) * (elite ? 1.8 : 1);
-    const x = side === 0 ? BASE_X + 30 + Math.random() * 50 : PORTAL_X;
+    const m = this.unitMult(side, kind) * RANK_POWER[rank] * (side === 0 ? this.buffs.kind[kind] : 1);
+    const x = atX ?? (side === 0 ? BASE_X + 30 + Math.random() * 50 : PORTAL_X);
     const baseY = s.flying ? GROUND_Y - FLY_H + Phaser.Math.Between(-34, 26) : GROUND_Y + Phaser.Math.Between(-40, 26);
-    const spr = unitSprite(this, x, baseY, this.era.id, kind, side === 0 ? 'p' : 'e', (elite ? 1.28 : 1) * ZOOM).setDepth(baseY);
+    const spr = unitSprite(this, x, baseY, this.era.id, kind, side === 0 ? 'p' : 'e', RANK_SIZE[rank] * ZOOM).setDepth(baseY);
     const sc = spr.getData('sc') as number;
     const ring = this.add.image(x, GROUND_Y + (baseY > GROUND_Y - 50 ? baseY - GROUND_Y : 0), `ring_${side === 0 ? 'p' : 'e'}`).setDepth(GROUND_Y - 50);
-    ring.setScale(ZOOM * (kind === 'heavy' ? 1 : 0.62) * (elite ? 1.25 : 1)).setAlpha(s.flying ? 0.45 : 0.85);
+    ring.setScale(ZOOM * (kind === 'heavy' ? 1 : 0.62) * RANK_SIZE[rank]).setAlpha(s.flying ? 0.45 : 0.85);
     spr.setScale(0);
     this.tweens.add({ targets: spr, scale: sc, duration: 300, ease: 'Back.Out' });
-    if (elite) spr.setTint(0xffe9a0);
+    let badge: Phaser.GameObjects.Container | undefined;
+    if (rank) {
+      const n = rank + 1;
+      badge = this.add.container(x, baseY, Array.from({ length: n }, (_, i) => icon(this, (i - (n - 1) / 2) * 22, i === 1 && n === 3 ? -5 : 0, 'ic_star', 26))).setDepth(903);
+    }
     const u: Unit = {
       side,
       kind,
@@ -1006,7 +1040,8 @@ export class GameScene extends Phaser.Scene {
       spr,
       ring,
       alive: true,
-      elite,
+      rank,
+      badge,
       phase: Math.random() * 10,
       boss: false,
       special: 0,
@@ -1022,10 +1057,11 @@ export class GameScene extends Phaser.Scene {
     return u;
   }
 
-  spawnPlayer(kind: UnitKind, elite: boolean) {
+  spawnPlayer(kind: UnitKind, rank: number) {
     if (this.over) return;
     const army = this.units.filter((o) => o.alive && o.side === 0);
-    if (army.length >= ARMY_MAX) {
+    const joins = army.filter((o) => o.kind === kind && o.rank === rank).length >= 2;
+    if (army.length >= ARMY_MAX && !joins) {
       // ejército lleno: el refuerzo cura a todos
       for (const o of army) o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.25);
       if (this.time.now - this.fullMsg > 2500) popText(this, 250, 250, 'Ejército lleno: ¡tropas curadas!', '#a4f58a', 30), (this.fullMsg = this.time.now);
@@ -1034,24 +1070,55 @@ export class GameScene extends Phaser.Scene {
     const ki = KINDS.indexOf(kind);
     const spr = this.cardSpr[ki];
     this.tweens.add({ targets: spr, y: cardY(ki) - 4, yoyo: true, duration: 130, ease: 'Quad.Out', onComplete: () => spr.setY(cardY(ki) + 20) });
-    const comet = this.add.image(CARD_X, cardY(ki), 'glow').setTint(KIND_COLORS[kind]).setScale(elite ? 1.3 : 0.9).setDepth(905);
-    const trail = this.add.particles(0, 0, 'glow', { follow: comet, tint: KIND_COLORS[kind], scale: { start: elite ? 0.8 : 0.5, end: 0 }, lifespan: 260, frequency: 16 }).setDepth(904);
+    const comet = this.add.image(CARD_X, cardY(ki), 'glow').setTint(KIND_COLORS[kind]).setScale(rank ? 1.3 : 0.9).setDepth(905);
+    const trail = this.add.particles(0, 0, 'glow', { follow: comet, tint: KIND_COLORS[kind], scale: { start: rank ? 0.8 : 0.5, end: 0 }, lifespan: 260, frequency: 16 }).setDepth(904);
     this.tweens.add({ targets: comet, x: { value: BASE_X + 60, ease: 'Linear' }, y: { value: GROUND_Y - 30, ease: 'Back.In' }, duration: 330, onComplete: () => {
       comet.destroy();
       trail.destroy();
-      if (!this.over) this.land(kind, elite);
+      if (!this.over) this.land(kind, rank);
     } });
   }
 
-  private land(kind: UnitKind, elite: boolean) {
-    const u = this.makeUnit(0, kind, elite);
-    audio.spawn(kind, elite);
+  private land(kind: UnitKind, rank: number) {
+    const u = this.makeUnit(0, kind, rank);
+    audio.spawn(kind, rank > 0);
     const dust = this.add.image(u.x, u.ring.y, 'ring_p').setScale(0.4).setDepth(GROUND_Y - 49);
-    this.tweens.add({ targets: dust, scale: elite ? 2.6 : 1.7, alpha: 0, duration: 380, onComplete: () => dust.destroy() });
-    if (elite) popText(this, u.x + 40, u.baseY - 90, '¡ÉLITE!', '#ffd23f', 30);
+    this.tweens.add({ targets: dust, scale: rank ? 2.6 : 1.7, alpha: 0, duration: 380, onComplete: () => dust.destroy() });
     // destello de invocación
     const s = this.add.image(u.x, u.baseY - 40, 'glow').setScale(0.4).setTint(KIND_COLORS[kind]).setDepth(901);
     this.tweens.add({ targets: s, scale: 1.8, alpha: 0, duration: 420, onComplete: () => s.destroy() });
+    this.time.delayedCall(420, () => this.tryMerge());
+  }
+
+  /** Tres tropas iguales del mismo rango se funden en una mucho más fuerte. */
+  private tryMerge() {
+    if (this.over || this.tutStep) return;
+    for (const k of KINDS)
+      for (let rank = 0; rank < RANK_POWER.length - 1; rank++) {
+        const same = this.units.filter((u) => u.alive && u.side === 0 && u.kind === k && u.rank === rank);
+        if (same.length < 3) continue;
+        const trio = same.sort((a, b) => b.x - a.x).slice(0, 3);
+        const x = trio.reduce((a, u) => a + u.x, 0) / 3;
+        for (const u of trio) {
+          u.alive = false;
+          u.ring.destroy();
+          u.badge?.destroy();
+          this.tweens.killTweensOf(u.spr);
+          this.tweens.add({ targets: u.spr, x, scale: 0.1, angle: 240, duration: 300, ease: 'Cubic.In', onComplete: () => u.spr.destroy() });
+        }
+        this.time.delayedCall(290, () => {
+          if (this.over) return;
+          const n = this.makeUnit(0, k, rank + 1, x);
+          const y = n.baseY - 50;
+          const ray = this.add.image(x, y, 'rays').setTint(KIND_COLORS[k]).setDisplaySize(60, 60).setDepth(902);
+          this.tweens.add({ targets: ray, displayWidth: 330, displayHeight: 330, angle: 90, alpha: 0, duration: 620, onComplete: () => ray.destroy() });
+          popText(this, x, y - 70, rank ? '¡SUPER FUSIÓN!' : '¡FUSIÓN!', '#ffe27a', rank ? 50 : 40);
+          if (rank) confetti(this, x, y, 24), this.cameras.main.shake(160, 0.007);
+          audio.upgrade();
+          this.time.delayedCall(420, () => this.tryMerge());
+        });
+        return;
+      }
   }
 
   private buildWave(w: number): UnitKind[] {
@@ -1059,7 +1126,7 @@ export class GameScene extends Phaser.Scene {
     // los tipos aparecen poco a poco en la primera época
     const lv = camp ? (this.eraIndex ? this.level + 3 : [1, 2, 2, 3, 3, 3][this.level - 1] ?? 4) : 1 + Math.floor(w / 2);
     const theme = camp ? levelTheme(this.level) : null;
-    const count = this.mode === 'campaign' ? 3 + Math.ceil(Math.min(this.level, 5) / 2) + Math.floor(this.level / 9) + (w - 1) * 2 + (theme === 'infantry' ? 2 : 0) : 3 + Math.ceil(w * 1.5);
+    const count = camp ? 2 + Math.min(2, Math.ceil(this.level / 3)) + Math.floor(this.level / 13) + Math.ceil(w * 0.9) + (theme === 'infantry' ? 2 : 0) : 3 + Math.ceil(w * 1.2);
     const pool: [UnitKind, number][] = [['infantry', 5]];
     if (lv >= 2 || (!camp && w >= 2)) pool.push(['archer', 3]);
     if (lv >= 3 || (!camp && w >= 3)) pool.push(['flyer', 3]);
@@ -1093,18 +1160,19 @@ export class GameScene extends Phaser.Scene {
     const pv = this.preview;
     this.preview = undefined;
     if (pv) this.tweens.killTweensOf(pv), pv.destroy();
-    this.spawnInterval = this.mode === 'campaign' ? 2.6 - this.level * 0.045 : Math.max(0.8, 2.7 - this.wave * 0.08);
+    this.spawnInterval = this.mode === 'campaign' ? 2.9 - this.level * 0.035 : Math.max(0.8, 2.7 - this.wave * 0.08);
     this.spawnTimer = 0;
     this.waveState = 'spawning';
     if (this.mode === 'campaign' ? this.bossPending && this.wave === this.totalWaves : this.wave % 5 === 0) this.time.delayedCall(2500, () => !this.over && !this.portalDown && this.waveState !== 'break' && this.spawnBoss());
     const label = this.mode === 'campaign' && this.wave === this.totalWaves ? '¡ÚLTIMA OLEADA!' : `OLEADA ${this.wave}`;
     popText(this, 360, 260, label, '#ff6b6b', 56);
+    if (label === '¡ÚLTIMA OLEADA!' && !this.bossPending) popText(this, 360, 330, '¡El portal perdió su escudo!', '#8ff0ff', 32);
     audio.waveStart();
     this.updateHud();
   }
 
   private damageBase(d: number) {
-    this.baseHp -= d;
+    this.baseHp -= d * this.buffs.armor;
     audio.baseHit();
     this.baseImg.setTintFill(0xffffff);
     this.time.delayedCall(80, () => this.baseImg.clearTint());
@@ -1210,16 +1278,31 @@ export class GameScene extends Phaser.Scene {
     const hit = () => {
       if (target) {
         if (!target.alive) return;
-        target.hp -= dmg;
-        this.damageText(target, dmg, u.side === 0);
+        let d = dmg;
+        if (u.side === 0) {
+          const lvl = loadSaveCached().unitLevels[u.kind];
+          if (lvl >= SKILL_LEVELS[1] && Math.random() < 0.2) d *= 2;
+          if (lvl >= SKILL_LEVELS[0]) {
+            if (u.kind === 'archer' && Math.random() < 0.35) d *= 2;
+            if (u.kind === 'flyer') u.hp = Math.min(u.maxHp, u.hp + d * 0.3);
+            if (u.kind === 'heavy' && !target.boss && Math.random() < 0.4) target.x = Math.min(PORTAL_X - 70, target.x + 34);
+            if (u.kind === 'infantry')
+              for (const o of this.units)
+                if (o !== target && o.alive && o.side === 1 && !o.flying && Math.abs(o.x - target.x) < 70) {
+                  o.hp -= d * 0.4;
+                  if (o.hp <= 0) this.killUnit(o);
+                }
+          }
+        }
+        target.hp -= d;
+        this.damageText(target, d, u.side === 0);
         if (u.range <= 80) audio.hit(u.kind === 'heavy');
-        // los jefes reciben golpes sin parar: un destello blanco completo los taparía
-        if (target.boss) target.spr.setTint(0xffc4b8);
+        // un destello blanco completo taparía a los personajes grandes
+        if (target.boss || target.rank || target.kind === 'heavy') target.spr.setTint(0xffc4b8);
         else target.spr.setTintFill(0xffffff);
         this.time.delayedCall(70, () => {
           if (!target.spr.active) return;
-          if (target.elite) target.spr.setTint(0xffe9a0);
-          else if (target.rage) target.spr.setTint(0xff9a80);
+          if (target.rage) target.spr.setTint(0xff9a80);
           else target.spr.clearTint();
         });
         const st = this.add.image(tx, ty - 6, 'star4').setTint(u.side === 0 ? 0xffffff : 0xffb0a0).setScale(0.3).setAngle(Phaser.Math.Between(0, 90)).setDepth(904);
@@ -1262,7 +1345,7 @@ export class GameScene extends Phaser.Scene {
   private shielded() {
     // el portal solo es vulnerable mientras hay oleada
     if (this.tutStep || this.waveState === 'break') return true;
-    return this.mode === 'campaign' && isBossLevel(this.level) && (this.bossPending || !!this.boss);
+    return this.mode === 'campaign' && (this.wave < this.totalWaves || (isBossLevel(this.level) && (this.bossPending || !!this.boss)));
   }
 
   private drawPortalBar() {
@@ -1345,6 +1428,7 @@ export class GameScene extends Phaser.Scene {
   private killUnit(u: Unit) {
     u.alive = false;
     u.ring.destroy();
+    u.badge?.destroy();
     if (u === this.boss) {
       this.boss = null;
       u.crown?.destroy();
@@ -1422,7 +1506,7 @@ export class GameScene extends Phaser.Scene {
     } else if (this.waveState === 'spawning') {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0 && this.spawnQueue.length && !this.portalDown) {
-        this.makeUnit(1, this.spawnQueue.shift()!, false);
+        this.makeUnit(1, this.spawnQueue.shift()!, 0);
         this.spawnTimer = this.spawnInterval * Phaser.Math.FloatBetween(0.7, 1.3);
       }
       if (!this.spawnQueue.length) this.waveState = 'fighting';
@@ -1438,6 +1522,7 @@ export class GameScene extends Phaser.Scene {
       if (this.mode === 'survival') this.score += 50 * this.wave;
       popText(this, 360, 260, '¡OLEADA SUPERADA!', '#a4f58a', 48);
       this.addPaint();
+      if (this.mode === 'campaign' ? this.wave % 2 === 1 : this.wave % 3 === 0) this.time.delayedCall(900, () => this.showCards());
     }
 
     // Unidades
@@ -1453,7 +1538,8 @@ export class GameScene extends Phaser.Scene {
         u.x = Math.max(BASE_X + 20, u.x - d);
       }
       // entre oleadas esperan a media pista; durante la oleada avanzan hasta el portal
-      const maxX = (this.waveState === 'break' ? RALLY_X : PLAYER_MAX_X - (u.flying ? 0 : 30)) - u.spread;
+      const held = this.shielded() && !this.boss;
+      const maxX = (held ? RALLY_X : PLAYER_MAX_X - (u.flying ? 0 : 30)) - u.spread;
       if (u.retreat && (u.x <= u.retreat || this.waveState !== 'break')) u.retreat = 0;
       // los enemigos salen del portal antes de pelear, para que siempre se les pueda alcanzar
       const target = u.retreat || (u.side === 1 && u.x > PORTAL_X - 65) ? null : this.findTarget(u);
@@ -1466,14 +1552,14 @@ export class GameScene extends Phaser.Scene {
       if (!target && u.side === 0 && !u.retreat && !defend && !this.portalDown && !this.shielded() && (u.x >= maxX - 1 || PORTAL_X - u.x <= u.range + 45)) attackingBase = true;
       if (target || attackingBase) {
         if (u.t <= 0) {
-          u.t = u.cd;
+          u.t = u.cd / (u.side === 0 ? this.buffs.speed : 1);
           this.attack(u, target);
         }
         if (!target) face(u.spr, u.side === 1);
         else if (Math.abs(target.x - u.x) > 12) face(u.spr, target.x < u.x);
       } else {
         // si hay un enemigo cerca de la orilla se acercan todo lo que puedan; si no, esperan en su lugar
-        const limit = chase && chase.x > u.x ? PLAYER_MAX_X - (u.flying ? 0 : 30) : maxX;
+        const limit = chase && chase.x > u.x ? (held ? HOLD_X : PLAYER_MAX_X - (u.flying ? 0 : 30)) : maxX;
         const before = u.x;
         if (u.retreat) u.x -= u.speed * 3 * dt;
         else if (u.side === 1) u.x -= u.speed * dt;
@@ -1491,6 +1577,7 @@ export class GameScene extends Phaser.Scene {
       u.spr.y = u.baseY + (u.flying ? Math.sin(u.phase * 4) * 7 : 0);
       u.spr.x = u.x + u.lunge;
       u.ring.x = u.x;
+      u.badge?.setPosition(u.x, u.spr.y - (u.spr.getData('bodyH') as number) - 26);
       u.crown?.setPosition(u.x, u.spr.y - (u.spr.getData('bodyH') as number) - 12);
     }
     this.units = this.units.filter((u) => u.alive || u.spr.active);
@@ -1513,6 +1600,88 @@ export class GameScene extends Phaser.Scene {
     this.time.paused = false;
     audio.duck(false);
     this.scene.start(this.mode === 'campaign' ? 'Campaign' : 'Survival');
+  }
+
+  // ------------------------------------------------------------------ CARTAS
+  private deck(): Card[] {
+    const n = this.era.unitNames;
+    const tones = { infantry: 'red', archer: 'blue', flyer: 'green', heavy: 'orange' } as const;
+    const boost = KINDS.map((k): Card => ({
+      id: k, title: n[k], desc: '+40% de vida\ny ataque', icon: '', tone: tones[k],
+      apply: () => {
+        this.buffs.kind[k] *= 1.4;
+        for (const u of this.units) if (u.alive && u.side === 0 && u.kind === k) (u.hp *= 1.4), (u.maxHp *= 1.4), (u.atk *= 1.4);
+      },
+    }));
+    const gift = Phaser.Utils.Array.GetRandom(KINDS);
+    const all: Card[] = [
+      ...boost,
+      { id: 'gift', title: 'Refuerzo', desc: `Llega un ${n[gift]}\nya fusionado`, icon: 'ic_gift', tone: 'purple', apply: () => this.spawnPlayer(gift, 1) },
+      { id: 'speed', title: 'Furia', desc: 'Todos atacan\n25% más rápido', icon: 'ic_swords', tone: 'red', apply: () => (this.buffs.speed *= 1.25) },
+      { id: 'coins', title: 'Botín', desc: '+40% de monedas\nen esta partida', icon: 'ic_coin', tone: 'orange', apply: () => (this.buffs.coins += 0.4) },
+      { id: 'armor', title: 'Armadura', desc: 'Tu base recibe\n30% menos daño', icon: 'ic_shield', tone: 'blue', apply: () => (this.buffs.armor *= 0.7) },
+      { id: 'paint', title: 'Pintura', desc: '+3 cambios\nde color', icon: 'ic_palette', tone: 'purple', apply: () => ((this.paint += 3), this.drawPaint()) },
+    ];
+    if (this.power < 0.7) all.push({ id: 'power', title: 'Energía', desc: 'Tu poder queda\ncargado', icon: POWERS[this.era.id][0], tone: 'orange', apply: () => this.chargePower(POWER_CELLS) });
+    if (this.baseHp < this.baseMax * 0.85) all.push({ id: 'heal', title: 'Reparar', desc: 'Tu base recupera\n40% de vida', icon: 'ic_heart', tone: 'green', apply: () => ((this.baseHp = Math.min(this.baseMax, this.baseHp + this.baseMax * 0.4)), this.updateHud()) });
+    if (this.buffs.need > 3) all.push({ id: 'need', title: 'Prisa', desc: 'Basta con 3 cubos\npor tropa', icon: 'ic_sparkles', tone: 'green', apply: () => ((this.buffs.need = 3), this.drawMeters()) });
+    return Phaser.Utils.Array.Shuffle(all).slice(0, 3);
+  }
+
+  /** Entre oleadas se elige 1 de 3 ventajas para el resto de la partida. */
+  private showCards(paid = 0) {
+    if (this.over || this.waveState !== 'break') return;
+    if (this.paused && !paid) {
+      if (this.overlay) this.time.delayedCall(400, () => this.showCards());
+      return;
+    }
+    if (!paid) this.togglePause(true);
+    this.overlay?.destroy();
+    this.cards = this.deck();
+    const o = this.add.container(0, 0).setDepth(2000);
+    this.overlay = o;
+    const rb = ribbon(this, 360, 320, 600, 'ELIGE UNA CARTA', 'purple', 46);
+    o.add([this.add.rectangle(360, 640, 720, 1280, 0x0b0826, 0.78).setInteractive(), rays(this, 360, 620, 1100, 0x8a6cff, 0.35), rb.g, rb.t]);
+    this.cards.forEach((c, i) => {
+      const k = KINDS.find((q) => q === c.id);
+      const card = this.add.container(126 + i * 234, 620);
+      const col = { red: 0xff4a55, blue: 0x2ea0ff, green: 0x46c22e, purple: 0xa052ff, orange: 0xff9a1f }[c.tone];
+      const g = this.add.graphics();
+      g.fillStyle(INK, 1).fillRoundedRect(-108, -180, 216, 368, 30);
+      g.fillStyle(0xffd042, 1).fillRoundedRect(-102, -174, 204, 356, 25);
+      g.fillStyle(col, 1).fillRoundedRect(-94, -166, 188, 340, 19);
+      g.fillStyle(0x1d1b4a, 0.9).fillRoundedRect(-86, 24, 172, 142, 14);
+      card.add([g, rays(this, 0, -72, 170, 0xffffff, 0.35)]);
+      if (k) card.add(unitSprite(this, 0, -8, this.era.id, k, 'p', k === 'heavy' ? 0.95 : 1.3));
+      else card.add(icon(this, 0, -72, c.icon, 124));
+      card.add([fit(txt(this, 0, 52, c.title.toUpperCase(), 27, '#ffe27a', 7), 160), fit(txt(this, 0, 110, c.desc, 21, '#ffffff', 5), 160)]);
+      card.add(this.add.zone(0, 0, 216, 368).setInteractive({ useHandCursor: true }).on('pointerup', () => this.pickCard(i)));
+      o.add(card);
+    });
+    const cost = 25 * (paid + 1);
+    const save = loadSave();
+    const again = button(this, 360, 890, 380, 92, `OTRAS · ${cost}`, 'blue', () => {
+      const sv = loadSave();
+      if (sv.coins < cost) return;
+      sv.coins -= cost;
+      writeSave(sv);
+      cachedSave = null;
+      this.showCards(paid + 1);
+    }, 32, 'ic_coin');
+    again.setEnabled(save.coins >= cost);
+    o.add([again, txt(this, 360, 956, `Tienes ${save.coins} monedas`, 22, '#ffe27a', 6)]);
+    audio.star(1);
+  }
+
+  pickCard(i: number) {
+    const c = this.cards?.[i];
+    if (!c) return;
+    this.cards = null;
+    this.togglePause();
+    this.breakTimer = Math.max(this.breakTimer, 5);
+    c.apply();
+    audio.upgrade();
+    popText(this, 360, 420, `¡${c.title.toUpperCase()}!`, '#ffe27a', 54);
   }
 
   /** Explica para qué sirve cambiar el color; la batalla se detiene mientras se lee. */
@@ -1584,11 +1753,12 @@ export class GameScene extends Phaser.Scene {
     const save = loadSave();
     let xp = 0;
     let stars = 0;
+    const bossLeft = this.boss ? Math.ceil((this.boss.hp / this.boss.maxHp) * 100) : 0;
     let newRecord = false;
     if (this.mode === 'campaign') {
       if (victory) {
-        stars = this.baseHp > 70 ? 3 : this.baseHp > 35 ? 2 : 1;
-        const bonus = 20 + 25 * this.eraIndex + 3 * this.level;
+        stars = this.baseHp > this.baseMax * 0.7 ? 3 : this.baseHp > this.baseMax * 0.35 ? 2 : 1;
+        const bonus = 30 + 150 * this.eraIndex + 4 * this.level;
         this.coinsEarned += bonus;
         xp = 25 + 40 * this.eraIndex + 4 * this.level;
         const done = save.progress[this.era.id] ?? 0;
@@ -1607,6 +1777,7 @@ export class GameScene extends Phaser.Scene {
         newRecord = wavesDone > 0;
       }
     }
+    this.coinsEarned = Math.round(this.coinsEarned * (this.mode === 'survival' ? 0.55 : 1) * this.buffs.coins * (1 + 0.06 * this.perk('fortune')));
     const before = playerLevel(save.xp);
     save.xp += xp;
     const lvl = playerLevel(save.xp);
@@ -1621,7 +1792,7 @@ export class GameScene extends Phaser.Scene {
     o.add(this.add.rectangle(360, 640, 720, 1280, 0x000000, 0.65).setInteractive());
     const good = victory || this.mode === 'survival';
     if (good) o.add(rays(this, 360, 470, 1100, victory ? 0xffe27a : 0x8ff0ff, 0.55));
-    o.add(panel(this, 360, 660, 620, 620, good ? 'purple' : 'night'));
+    o.add(panel(this, 360, 680, 640, 660, good ? 'purple' : 'night'));
     const rb = ribbon(this, 360, 366, 640, this.mode === 'survival' ? '¡BUEN INTENTO!' : victory ? '¡VICTORIA!' : 'DERROTA', victory ? 'orange' : good ? 'blue' : 'red', 66);
     o.add([rb.g, rb.t]);
     if (victory) {
@@ -1642,7 +1813,8 @@ export class GameScene extends Phaser.Scene {
       o.add(txt(this, 420, 474, `${Math.max(0, this.wave - 1)} ${this.wave === 2 ? 'OLEADA' : 'OLEADAS'}`, 58, '#ffe27a', 11));
       o.add(fit(txt(this, 420, 532, newRecord ? '¡NUEVO RÉCORD!' : 'resistidas', 30, newRecord ? '#ff9ae0' : '#ffffff', 7), 360));
     }
-    o.add(txt(this, 360, 600, `${this.score} pts  ·  ${this.kills} ${this.kills === 1 ? 'enemigo' : 'enemigos'}`, 28, '#ffffff', 6));
+    const close = !victory && this.mode === 'campaign' ? (bossLeft ? `¡Al jefe le quedaba ${bossLeft}% de vida!` : `Llegaste a la oleada ${this.wave} de ${this.totalWaves}`) : '';
+    o.add(close ? fit(txt(this, 360, 600, close, 30, '#ffb05a', 7), 540) : txt(this, 360, 600, `${this.score} pts  ·  ${this.kills} ${this.kills === 1 ? 'enemigo' : 'enemigos'}`, 28, '#ffffff', 6));
     o.add(pill(this, 226, 664, 220, 60));
     o.add(icon(this, 140, 664, 'ic_coin', 72));
     o.add(txt(this, 240, 664, `+${this.coinsEarned}`, 34, '#ffe27a', 7));
@@ -1651,9 +1823,9 @@ export class GameScene extends Phaser.Scene {
     o.add(txt(this, 508, 664, `+${xp} XP`, 34, '#8ff0ff', 7));
 
     if (levelBonus) {
-      const lt = txt(this, 360, 1010, `¡SUBISTE A NIVEL ${lvl}! +${levelBonus} monedas`, 36, '#a4f58a', 9);
+      const lt = txt(this, 360, 1066, `¡SUBISTE A NIVEL ${lvl}! +${levelBonus} monedas`, 36, '#a4f58a', 9);
       o.add(fit(lt, 640));
-      this.tweens.add({ targets: lt, y: 1000, yoyo: true, repeat: -1, duration: 350 });
+      this.tweens.add({ targets: lt, y: 1056, yoyo: true, repeat: -1, duration: 350 });
     }
 
     if (victory && this.mode === 'campaign') {
@@ -1662,32 +1834,38 @@ export class GameScene extends Phaser.Scene {
       const big = starChest(save, this.eraIndex, BIG_CHEST).ready;
       if (!c.opened || big) {
         const ready = c.ready || big;
-        const y = levelBonus ? 1078 : 1020;
+        const y = levelBonus ? 1134 : 1076;
         const im = icon(this, 150, y, big ? 'ic_chestbig' : 'ic_chest', 88);
         o.add([im, fit(txt(this, 400, y, big ? '¡COFRE GRANDE listo en el mapa!' : ready ? '¡Cofre listo en el mapa!' : `Cofre de zona: ${c.got}/${c.need} estrellas`, 30, ready ? '#a4f58a' : '#ffffff', 7), 400)]);
         if (ready) this.tweens.add({ targets: im, angle: { from: -9, to: 9 }, yoyo: true, repeat: -1, duration: 200 });
       }
     }
 
+    // Siguiente meta: cuánto falta para la próxima mejora
+    const want = KINDS.reduce((a, k) => (save.unitLevels[k] < save.unitLevels[a] ? k : a));
+    const cost = upgradeCost(save.unitLevels[want]);
+    const ready = save.coins >= cost;
+    o.add(unitSprite(this, 124, 780, this.era.id, want, 'p', want === 'heavy' ? 0.56 : 0.8));
+    const goal = bar(this, 412, 768, 420, ready ? 'green' : 'purple', 30);
+    goal.set(Math.min(1, save.coins / cost));
+    o.add([goal.track, goal.fill, txt(this, 412, 767, `${Math.min(save.coins, cost)}/${cost}`, 22, '#ffffff', 6)]);
+    o.add(fit(txt(this, 412, 734, ready ? `¡Ya puedes mejorar: ${this.era.unitNames[want]}!` : `Te faltan ${cost - save.coins} para mejorar: ${this.era.unitNames[want]}`, 25, ready ? '#a4f58a' : '#ffe27a', 6), 440));
+
     const next = victory && this.mode === 'campaign';
-    if (next) {
-      const lastOfEra = this.level >= LEVELS_PER_ERA;
-      const nextEra = lastOfEra ? this.eraIndex + 1 : this.eraIndex;
-      if (nextEra < ERAS.length) {
-        o.add(
-          button(this, 360, 770, 460, 124, lastOfEra ? '¡NUEVA ÉPOCA!' : 'SIGUIENTE', 'green', () => {
-            this.registry.set('eraIndex', nextEra);
-            this.scene.start('Game', { eraIndex: nextEra, mode: 'campaign', level: lastOfEra ? 1 : this.level + 1 });
-          }, 46, 'g_next'),
-        );
-      }
-    } else {
+    const lastOfEra = this.level >= LEVELS_PER_ERA;
+    const nextEra = lastOfEra ? this.eraIndex + 1 : this.eraIndex;
+    const retry = () => this.scene.start('Game', { eraIndex: this.eraIndex, mode: this.mode, level: this.level });
+    if (next && nextEra < ERAS.length)
       o.add(
-        button(this, 360, 770, 460, 124, 'REINTENTAR', 'orange', () =>
-          this.scene.start('Game', { eraIndex: this.eraIndex, mode: this.mode, level: this.level }), 46, 'g_retry'),
+        button(this, 360, 862, 460, 112, lastOfEra ? '¡NUEVA ÉPOCA!' : 'SIGUIENTE', 'green', () => {
+          this.registry.set('eraIndex', nextEra);
+          this.scene.start('Game', { eraIndex: nextEra, mode: 'campaign', level: lastOfEra ? 1 : this.level + 1 });
+        }, 46, 'g_next'),
       );
-    }
-    o.add(button(this, 360, 890, 340, 100, 'MENÚ', 'blue', () => this.scene.start(this.mode === 'campaign' ? 'Campaign' : 'Survival'), 38, 'g_home'));
+    else o.add(button(this, 360, 862, 460, 112, 'REINTENTAR', 'orange', retry, 46, 'g_retry'));
+    const shop = button(this, 236, 966, 236, 88, 'MEJORAR', ready ? 'green' : 'purple', () => this.scene.start('Shop'), 30, 'ic_hammer');
+    o.add([shop, button(this, 486, 966, 236, 88, 'MENÚ', 'blue', () => this.scene.start(this.mode === 'campaign' ? 'Campaign' : 'Survival'), 30, 'g_home')]);
+    if (ready) this.tweens.add({ targets: shop, scale: 1.07, yoyo: true, repeat: -1, duration: 330 });
   }
 }
 

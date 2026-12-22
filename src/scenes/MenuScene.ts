@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { CHEST_GOAL, ERAS, KINDS, chestCoins, claimDaily, dailyReady, loadSave, playerLevel, upgradeCost, writeSave, xpForLevel, menuEra } from '../data';
+import { canUpgrade, CHEST_GOAL, ERAS, KINDS, chestCoins, claimDaily, dailyReady, loadSave, playerLevel, writeSave, xpForLevel, menuEra } from '../data';
 import { audio } from '../audio';
 import { unitSprite } from '../game/Units';
 import { audioToggles, bar, button, creditsPopup, fit, icon, menuBackdrop, pill, popText, pulse, rays, rewardPopup, roundButton, txt } from '../ui';
@@ -84,7 +84,7 @@ export class MenuScene extends Phaser.Scene {
 
     pulse(this, button(this, 360, 1056, 470, 136, 'JUGAR', 'green', () => this.scene.start('Mode'), 70, 'g_play'));
     button(this, 360, 1194, 380, 104, 'MEJORAS', 'orange', () => this.scene.start('Shop'), 42, 'ic_hammer');
-    if (KINDS.some((k) => save.coins >= upgradeCost(save.unitLevels[k]))) badge(536, 1150);
+    if (canUpgrade(save)) badge(536, 1150);
     // Repetir el tutorial cuando se quiera
     const help = roundButton(this, 672, 140, 72, 'blue', 'ic_star', () => {
       const sv = loadSave();

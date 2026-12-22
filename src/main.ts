@@ -1,3 +1,4 @@
+import { DIFFICULTY } from './data';
 import Phaser from 'phaser';
 import '@fontsource/luckiest-guy/400.css';
 import { BootScene } from './scenes/BootScene';
@@ -33,7 +34,7 @@ async function start() {
     scene: [BootScene, MenuScene, ModeScene, CampaignScene, SurvivalScene, GameScene, ShopScene],
   });
   (window as unknown as { game: Phaser.Game }).game = game;
-  (window as unknown as { __audio: unknown }).__audio = audio;
+  Object.assign(window, { __audio: audio, __dif: DIFFICULTY });
 }
 
 start();
