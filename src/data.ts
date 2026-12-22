@@ -222,7 +222,7 @@ export function levelWaves(level: number): number {
 /** Fuerza de los enemigos: sube durante la época y da un respiro después de cada jefe. */
 export function levelPower(eraIndex: number, level: number): number {
   const [a, b] = DIFFICULTY.power[eraIndex];
-  const wave = isBossLevel(level) ? 1.03 : level % ZONE === 1 && level > 1 ? 0.94 : 1;
+  const wave = isTitanLevel(level) ? 1.03 : isBossLevel(level) ? 0.95 : level % ZONE === 1 && level > 1 ? 0.94 : 1;
   return (a + ((b - a) * (level - 1)) / (LEVELS_PER_ERA - 1)) * wave;
 }
 
