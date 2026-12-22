@@ -14,7 +14,8 @@ import {
 import { Board, COLS, Piece, ROWS, randomPiece } from '../game/Board';
 import { INK_COLOR, drawEraBackground } from '../game/Art';
 import { ball, fillSmooth, squircle, strokeSmooth } from '../game/Draw';
-import { button, panel, popText, txt } from '../ui';
+import { audioToggles, button, panel, popText, txt } from '../ui';
+import { audio } from '../audio';
 
 type Mode = 'campaign' | 'survival';
 
@@ -142,6 +143,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   create() {
+    audio.playMusic(this.era.id);
     // Campo de batalla
     drawEraBackground(this, this.era, 0, BATTLE_TOP, 720, BATTLE_BOTTOM - BATTLE_TOP, GROUND_Y);
     const swirl = this.add.image(0, 0, `swirl_${this.era.id}`);
@@ -287,6 +289,7 @@ export class GameScene extends Phaser.Scene {
     const p = this.pieces[i]!;
     if (!this.board.fitsAnywhere(p)) return;
     this.dragIndex = i;
+    audio.pick();
     const c = this.pieceViews[i]!;
     c.setScale(1).setDepth(800);
     // la pieza flota por encima del dedo para que se vea
@@ -355,6 +358,7 @@ export class GameScene extends Phaser.Scene {
       const c = this.pieceViews[i]!;
       c.setDepth(100);
       this.placeInTray(i);
+      audio.invalid();
     }
   }
 
@@ -375,6 +379,7 @@ export class GameScene extends Phaser.Scene {
       this.cellImgs[row + r][col + c] = img;
     }
     this.score += p.cells.length;
+    audio.place();
     this.resolveClears();
     if (this.pieces.every((x) => x === null)) this.refillPieces();
     else this.checkMoves();
@@ -415,6 +420,7 @@ export class GameScene extends Phaser.Scene {
       }
     });
     this.cameras.main.shake(120 + res.lines * 60, 0.004 * res.lines);
+    audio.clear(res.lines);
     const coins = res.cells.length;
     this.coinsEarned += coins;
     this.score += res.cells.length * 10 * res.lines;
@@ -446,6 +452,7 @@ export class GameScene extends Phaser.Scene {
       this.time.delayedCall(400, () => {
         if (this.over) return;
         popText(this, 360, BOARD_Y + 240, '¡BLOQUEADO! -15', '#ff6b6b', 52);
+        audio.blocked();
         this.damageBase(15);
         for (let r = 0; r < ROWS; r++)
           for (let c = 0; c < COLS; c++) {
@@ -509,6 +516,7 @@ export class GameScene extends Phaser.Scene {
   spawnPlayer(kind: UnitKind, elite: boolean) {
     if (this.over) return;
     const u = this.makeUnit(0, kind, elite);
+    audio.spawn(kind, elite);
     if (elite) popText(this, u.x + 40, u.baseY - 90, '¡ÉLITE!', '#ffd23f', 30);
     // destello de invocación
     const s = this.add.image(u.x, u.baseY - 30, 'spark').setScale(1).setTint(KIND_COLORS[kind]).setDepth(901);
@@ -555,11 +563,13 @@ export class GameScene extends Phaser.Scene {
     this.waveState = 'spawning';
     const label = this.mode === 'campaign' && this.wave === this.totalWaves ? '¡ÚLTIMA OLEADA!' : `OLEADA ${this.wave}`;
     popText(this, 360, 260, label, '#ff6b6b', 56);
+    audio.waveStart();
     this.updateHud();
   }
 
   private damageBase(d: number) {
     this.baseHp -= d;
+    audio.baseHit();
     this.baseImg.setTintFill(0xffffff);
     this.time.delayedCall(80, () => this.baseImg.clearTint());
     this.tweens.add({ targets: this.baseImg, x: this.baseImg.x - 4, yoyo: true, duration: 50, repeat: 1 });
@@ -608,6 +618,7 @@ export class GameScene extends Phaser.Scene {
       if (target) {
         if (!target.alive) return;
         target.hp -= dmg;
+        if (u.range <= 80) audio.hit(u.kind === 'heavy');
         target.spr.setTintFill(0xffffff);
         this.time.delayedCall(70, () => {
           if (!target.spr.active) return;
@@ -622,6 +633,7 @@ export class GameScene extends Phaser.Scene {
       }
     };
     if (u.range > 80) {
+      audio.shoot(u.side === 1);
       const color = u.side === 0 ? KIND_COLORS[u.kind] : 0xff3355;
       const b = this.add.image(u.x, u.baseY - 40, 'spark').setTint(color).setDepth(902).setScale(1.2);
       this.tweens.add({ targets: b, x: tx, y: ty, duration: 220, onComplete: () => (b.destroy(), hit()) });
@@ -659,6 +671,7 @@ export class GameScene extends Phaser.Scene {
   private damagePortal(d: number, x: number, y: number) {
     if (this.portalDown || this.over) return;
     this.portalHp -= d;
+    audio.portalHit();
     this.portalImg.setTintFill(0xffffff);
     this.time.delayedCall(70, () => this.portalImg.clearTint());
     this.tweens.add({ targets: this.portalImg, scaleX: 0.7, duration: 60, yoyo: true });
@@ -672,6 +685,7 @@ export class GameScene extends Phaser.Scene {
     this.portalDown = true;
     this.drawPortalBar();
     this.cameras.main.shake(400, 0.012);
+    audio.boom();
     for (let i = 0; i < 18; i++) {
       const s = this.add.image(PORTAL_X + 10, GROUND_Y - 70, 'spark').setTint(Phaser.Utils.Array.GetRandom([0xb388ff, 0xffeb3b, 0xff6ec7])).setDepth(950);
       const a = Math.random() * Math.PI * 2;
@@ -706,7 +720,10 @@ export class GameScene extends Phaser.Scene {
 
   private killUnit(u: Unit) {
     u.alive = false;
+    if (u.side === 0) audio.allyDie();
     if (u.side === 1) {
+      audio.enemyDie();
+      this.time.delayedCall(550, () => audio.coin());
       this.kills++;
       this.coinsEarned += 1;
       this.score += 5;
@@ -744,6 +761,7 @@ export class GameScene extends Phaser.Scene {
         this.lastCount = n;
         this.countdownSub.setText(this.wave === 0 ? '¡ARMA TU EJÉRCITO! OLEADA EN' : `OLEADA ${this.wave + 1} EN`);
         this.countdown.setText(`${n}`).setScale(1.5);
+        audio.tick(n);
         this.tweens.add({ targets: this.countdown, scale: 1, duration: 300, ease: 'Back.Out' });
         if (n <= 3) this.countdown.setColor('#ff6b6b');
         else this.countdown.setColor('#ffd23f');
@@ -826,15 +844,18 @@ export class GameScene extends Phaser.Scene {
     if (this.paused) {
       this.tweens.pauseAll();
       this.time.paused = true;
+      audio.duck(true);
       this.overlay = this.add.container(0, 0).setDepth(2000);
       const dim = this.add.rectangle(360, 640, 720, 1280, 0x000000, 0.6).setInteractive();
       this.overlay.add([dim, panel(this, 360, 600, 520, 460)]);
       this.overlay.add(txt(this, 360, 450, 'PAUSA', 64, '#ffd23f', 12));
-      this.overlay.add(button(this, 360, 580, 380, 96, 'CONTINUAR', 0x4ee06b, () => this.togglePause(), 38));
-      this.overlay.add(button(this, 360, 710, 380, 96, 'SALIR', 0xff4d5e, () => this.scene.start(this.mode === 'campaign' ? 'Campaign' : 'Survival'), 38, 'home'));
+      this.overlay.add(button(this, 360, 560, 380, 96, 'CONTINUAR', 0x4ee06b, () => this.togglePause(), 38));
+      this.overlay.add(audioToggles(this, 318, 790, 2001));
+      this.overlay.add(button(this, 360, 680, 380, 96, 'SALIR', 0xff4d5e, () => this.scene.start(this.mode === 'campaign' ? 'Campaign' : 'Survival'), 38, 'home'));
     } else {
       this.tweens.resumeAll();
       this.time.paused = false;
+      audio.duck(false);
       this.overlay?.destroy();
       this.overlay = undefined;
     }
@@ -844,6 +865,9 @@ export class GameScene extends Phaser.Scene {
     if (this.over) return;
     this.over = true;
     this.dragIndex = -1;
+    audio.stopMusic();
+    if (victory || this.mode === 'survival') audio.victory();
+    else audio.defeat();
     const save = loadSave();
     let xp = 0;
     let stars = 0;
@@ -884,7 +908,7 @@ export class GameScene extends Phaser.Scene {
       for (let i = 0; i < 3; i++) {
         const st = this.add.image(250 + i * 110, 490, i < stars ? 'star' : 'star_off').setScale(0);
         o.add(st);
-        this.tweens.add({ targets: st, scale: 1.6, duration: 350, delay: 300 + i * 200, ease: 'Back.Out' });
+        this.tweens.add({ targets: st, scale: 1.6, duration: 350, delay: 900 + i * 250, ease: 'Back.Out', onStart: () => i < stars && audio.star(i) });
       }
     }
     if (this.mode === 'survival') {

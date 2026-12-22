@@ -7,6 +7,11 @@ import { ShopScene } from './scenes/ShopScene';
 import { ModeScene } from './scenes/ModeScene';
 import { CampaignScene } from './scenes/CampaignScene';
 import { SurvivalScene } from './scenes/SurvivalScene';
+import { audio } from './audio';
+
+// El audio se activa con el primer toque/clic (regla de los navegadores)
+for (const ev of ['pointerdown', 'touchstart', 'keydown']) window.addEventListener(ev, () => audio.unlock(), { passive: true });
+document.addEventListener('visibilitychange', () => audio.setHidden(document.hidden));
 
 async function start() {
   try {
@@ -28,6 +33,7 @@ async function start() {
     scene: [BootScene, MenuScene, ModeScene, CampaignScene, SurvivalScene, GameScene, ShopScene],
   });
   (window as unknown as { game: Phaser.Game }).game = game;
+  (window as unknown as { __audio: unknown }).__audio = audio;
 }
 
 start();

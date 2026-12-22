@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { ERAS } from '../data';
 import { drawEraBackground } from '../game/Art';
+import { audio } from '../audio';
 import { button, drawIcon, panel, ribbon, txt } from '../ui';
 
 /** Elegir modo: Campaña o Supervivencia, con explicación clara. */
@@ -10,6 +11,7 @@ export class ModeScene extends Phaser.Scene {
   }
 
   create() {
+    audio.playMusic('menu');
     const eraIndex: number = this.registry.get('eraIndex') ?? 0;
     const era = ERAS[eraIndex];
     drawEraBackground(this, era, 0, 0, 720, 1280, 1160);

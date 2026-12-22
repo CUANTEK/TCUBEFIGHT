@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
 import { ERAS, KINDS, loadSave, playerLevel, xpForLevel } from '../data';
 import { drawEraBackground } from '../game/Art';
+import { audio } from '../audio';
 import { INK, fillSmooth, squircle, strokeSmooth } from '../game/Draw';
-import { button, panel, pulse, txt } from '../ui';
+import { audioToggles, button, panel, pulse, txt } from '../ui';
 
 /** Pantalla de inicio: título, desfile de unidades y un gran botón JUGAR. */
 export class MenuScene extends Phaser.Scene {
@@ -11,6 +12,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create() {
+    audio.playMusic('menu');
     const save = loadSave();
     const eraIndex: number = this.registry.get('eraIndex') ?? 0;
     const era = ERAS[eraIndex];
@@ -64,7 +66,9 @@ export class MenuScene extends Phaser.Scene {
     // Botones principales
     const play = button(this, 360, 990, 480, 130, 'JUGAR', 0x4ee06b, () => this.scene.start('Mode'), 64, 'play');
     pulse(this, play);
-    button(this, 360, 1140, 400, 100, 'MEJORAS', 0x3fa9ff, () => this.scene.start('Shop'), 40, 'up');
+    button(this, 360, 1140, 360, 100, 'MEJORAS', 0x3fa9ff, () => this.scene.start('Shop'), 40, 'up');
+    const [, sfxT] = audioToggles(this, 82, 1142);
+    sfxT.x = 638;
 
     txt(this, 360, 1236, 'Completa líneas: cada color invoca su tipo de unidad', 20, '#ffffff', 5);
   }

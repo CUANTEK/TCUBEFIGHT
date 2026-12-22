@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { BASE_STATS, ERAS, KINDS, KIND_COLORS, KIND_LABEL, loadSave, upgradeCost, writeSave } from '../data';
 import { drawEraBackground } from '../game/Art';
+import { audio } from '../audio';
 import { button, panel, popText, txt } from '../ui';
 
 export class ShopScene extends Phaser.Scene {
@@ -9,6 +10,7 @@ export class ShopScene extends Phaser.Scene {
   }
 
   create() {
+    audio.playMusic('menu');
     const save = loadSave();
     const eraIndex: number = this.registry.get('eraIndex') ?? 0;
     const era = ERAS[eraIndex];
@@ -38,12 +40,14 @@ export class ShopScene extends Phaser.Scene {
         const c = upgradeCost(sv.unitLevels[k]);
         if (sv.coins < c) {
           popText(this, 570, y - 40, '¡Faltan monedas!', '#ff6b6b', 26);
+          audio.invalid();
           return;
         }
         sv.coins -= c;
         sv.unitLevels[k] += 1;
         writeSave(sv);
         popText(this, 570, y - 40, '¡NIVEL UP!', '#4ee06b', 30);
+        audio.upgrade();
         this.time.delayedCall(350, () => this.scene.restart());
       }, 32);
       this.add.image(510, y + 2, 'coin').setScale(0.55);

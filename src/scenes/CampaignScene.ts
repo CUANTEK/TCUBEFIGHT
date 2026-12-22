@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { ERAS, LEVELS_PER_ERA, eraUnlocked, loadSave } from '../data';
 import { drawEraBackground } from '../game/Art';
+import { audio } from '../audio';
 import { INK, P, ball, dark, light } from '../game/Draw';
 import { Button, button, drawIcon, panel, pulse, ribbon, txt } from '../ui';
 
@@ -11,6 +12,7 @@ export class CampaignScene extends Phaser.Scene {
   }
 
   create() {
+    audio.playMusic('menu');
     const save = loadSave();
     const eraIndex: number = this.registry.get('eraIndex') ?? 0;
     const era = ERAS[eraIndex];

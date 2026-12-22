@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { ERAS, eraUnlocked, loadSave } from '../data';
 import { drawEraBackground } from '../game/Art';
+import { audio } from '../audio';
 import { button, drawIcon, panel, ribbon, txt } from '../ui';
 
 /** Supervivencia: una tarjeta por época con su récord y botón JUGAR. */
@@ -10,6 +11,7 @@ export class SurvivalScene extends Phaser.Scene {
   }
 
   create() {
+    audio.playMusic('menu');
     const save = loadSave();
     const eraIndex: number = this.registry.get('eraIndex') ?? 0;
     drawEraBackground(this, ERAS[eraIndex], 0, 0, 720, 1280, 1180);

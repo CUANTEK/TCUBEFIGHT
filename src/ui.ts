@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { INK, P, dark, fillSmooth, light, squircle, strokeSmooth } from './game/Draw';
+import { audio } from './audio';
 
 export const FONT = '"Luckiest Guy", "Arial Black", Arial, sans-serif';
 
@@ -26,7 +27,7 @@ export function txt(
 }
 
 // ------------------------------------------------------------------ íconos
-export type Icon = 'play' | 'map' | 'skull' | 'up' | 'back' | 'pause' | 'retry' | 'home' | 'lock' | 'next' | 'trophy';
+export type Icon = 'play' | 'map' | 'skull' | 'up' | 'back' | 'pause' | 'retry' | 'home' | 'lock' | 'next' | 'trophy' | 'music' | 'sound';
 
 export function drawIcon(g: Phaser.GameObjects.Graphics, icon: Icon, x: number, y: number, s: number, color = 0xffffff) {
   const P2 = (pts: P[]) => pts.map(([a, b]) => [x + a * s, y + b * s] as P);
@@ -92,6 +93,22 @@ export function drawIcon(g: Phaser.GameObjects.Graphics, icon: Icon, x: number, 
       solid([[-10, -3], [10, -3], [10, 11], [-10, 11]]);
       g.fillStyle(INK, 1);
       g.fillCircle(x, y + 4 * s, 2.5 * s);
+      break;
+    case 'music':
+      solid([[-4, -12], [10, -15], [10, -9], [-1, -6], [-1, 8], [-4, 8]]);
+      solid([[-12, 6], [-6, 2], [0, 6], [-6, 12]]);
+      solid([[3, 3], [9, -1], [14, 3], [9, 8]]);
+      break;
+    case 'sound':
+      solid([[-13, -5], [-6, -5], [3, -13], [3, 13], [-6, 5], [-13, 5]]);
+      g.lineStyle(4, INK, 1);
+      g.beginPath();
+      g.arc(x + 5 * s, y, 9 * s, -0.8, 0.8);
+      g.strokePath();
+      g.lineStyle(2.5, color, 1);
+      g.beginPath();
+      g.arc(x + 5 * s, y, 9 * s, -0.8, 0.8);
+      g.strokePath();
       break;
     case 'trophy':
       solid([[-10, -12], [10, -12], [8, 0], [3, 4], [3, 8], [7, 12], [-7, 12], [-3, 8], [-3, 4], [-8, 0]]);
@@ -160,6 +177,7 @@ export function button(
     if (!enabled) return;
     draw(false);
     scene.tweens.add({ targets: c, scale: { from: 0.92, to: 1 }, duration: 180, ease: 'Back.Out' });
+    audio.click();
     onClick();
   });
   c.setEnabled = (v: boolean) => {
@@ -218,4 +236,39 @@ export function ribbon(scene: Phaser.Scene, x: number, y: number, w: number, lab
   fillSmooth(g, squircle(x - w / 2 + 16, y - h / 2 + 8, w - 32, 14, 7, 0.5, 3), light(color, 0.4), 0.7);
   const t = txt(scene, x, y - 2, label, size, '#ffffff', 9);
   return { g, t };
+}
+
+/** Botoncitos redondos para activar/desactivar música y efectos. */
+export function audioToggles(scene: Phaser.Scene, x: number, y: number, depth = 0) {
+  const make = (bx: number, icon: Icon, isOn: () => boolean, toggle: () => void) => {
+    const c = scene.add.container(bx, y).setDepth(depth);
+    const g = scene.add.graphics();
+    const draw = () => {
+      g.clear();
+      const on = isOn();
+      g.fillStyle(0x000000, 0.25).fillCircle(2, 6, 34);
+      g.fillStyle(on ? 0x7c4dff : 0x6d6787, 1).fillCircle(0, 0, 34);
+      g.lineStyle(6, INK, 1).strokeCircle(0, 0, 34);
+      g.fillStyle(0xffffff, 0.25).fillEllipse(-8, -14, 30, 14);
+      drawIcon(g, icon, 0, 0, 1.25, on ? 0xffffff : 0xb0aac8);
+      if (!on) {
+        g.lineStyle(9, INK, 1).lineBetween(-20, -20, 20, 20);
+        g.lineStyle(4, 0xff4d5e, 1).lineBetween(-20, -20, 20, 20);
+      }
+    };
+    draw();
+    c.add(g);
+    c.setSize(72, 72).setInteractive({ useHandCursor: true });
+    c.on('pointerup', () => {
+      toggle();
+      draw();
+      audio.click();
+      scene.tweens.add({ targets: c, scale: { from: 0.85, to: 1 }, duration: 180, ease: 'Back.Out' });
+    });
+    return c;
+  };
+  return [
+    make(x, 'music', () => audio.musicOn, () => audio.toggleMusic()),
+    make(x + 84, 'sound', () => audio.sfxOn, () => audio.toggleSfx()),
+  ];
 }
