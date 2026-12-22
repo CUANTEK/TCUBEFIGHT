@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { Coach } from '../game/Coach';
 import {
   BASE_STATS,
   DIFFICULTY,
@@ -42,6 +43,10 @@ interface Unit {
   phase: number;
   boss: boolean;
   special: number; // segundos para el siguiente golpe especial (jefe)
+  lunge: number; // desplazamiento visual al atacar
+  spread: number; // lugar propio en la fila, para no amontonarse
+  push: number; // empujón pendiente (px)
+  retreat: number; // regresa a casa hasta esta x (0 = no)
 }
 
 // --- Distribución de pantalla (720x1280 vertical) ---
@@ -69,6 +74,7 @@ const TRAY_XS = [128, 360, 592];
 const ENERGY_PER_UNIT = 4;
 const PAINT_START = 3;
 const PAINT_MAX = 5;
+const RALLY_X = 400; // hasta dónde avanzan entre oleadas
 const ARMY_MAX = 14; // tropas propias a la vez en el campo
 const POWER_CELLS = 60; // celdas limpiadas para cargar el poder
 const POWER_XY = [SIDE_X, 880] as const;
@@ -129,7 +135,15 @@ export class GameScene extends Phaser.Scene {
   private bossPending = false;
   private bossBar?: Phaser.GameObjects.Container;
   private bossFill?: ReturnType<typeof bar>;
-  private hint?: Phaser.GameObjects.Text;
+  private coach?: Coach;
+  private tutStep = 0; // 0 = sin tutorial
+  private blocking = false;
+  private dragPointer = -1;
+  private wasShielded = false;
+  private portalLabel!: Phaser.GameObjects.Text;
+  private fullMsg = 0;
+  private unitCount = 0;
+  private lastFlash = 0;
   private paintT!: Phaser.GameObjects.Text;
   private paintBtn!: Phaser.GameObjects.Container;
   private dragStart = new Phaser.Math.Vector2();
@@ -200,7 +214,13 @@ export class GameScene extends Phaser.Scene {
     this.sinceClear = 0;
     this.boss = null;
     this.bossBar = undefined;
-    this.hint = undefined;
+    this.coach = undefined;
+    this.tutStep = 0;
+    this.blocking = false;
+    this.wasShielded = false;
+    this.fullMsg = 0;
+    this.lastFlash = 0;
+    this.unitCount = 0;
     this.preview = undefined;
     this.dmgTexts = 0;
     // el jefe protege el portal en el último nivel de cada época
@@ -217,6 +237,7 @@ export class GameScene extends Phaser.Scene {
     this.portalSwirl = this.add.container(PORTAL_X + 14, GROUND_Y - 92 * ZOOM, [swirl]).setScale(SWIRL_SX, SWIRL_SY);
     this.portalImg = this.add.image(PORTAL_X + 14, GROUND_Y + 14, `portal_${this.era.id}`).setOrigin(0.5, 1);
     this.portalBar = this.add.graphics().setDepth(940);
+    this.portalLabel = txt(this, 658, GROUND_Y - 214 * ZOOM - 17, 'PORTAL', 20, '#ffffff', 5).setDepth(940);
     this.resetPortal();
     this.baseImg = this.add.image(BASE_X - 2, GROUND_Y + 12, `base_${this.era.id}`).setOrigin(0.5, 1).setScale(0.86 * ZOOM);
     this.baseImg.setDepth(GROUND_Y - 60);
@@ -238,9 +259,10 @@ export class GameScene extends Phaser.Scene {
       card.fillStyle(KIND_COLORS[k], 1).fillRoundedRect(-45, -49, 90, 98, 16);
       card.fillStyle(0x1d1b4a, 0.82).fillRoundedRect(-39, -43, 78, 86, 12);
       card.fillStyle(KIND_COLORS[k], 0.35).fillEllipse(0, 14, 62, 18);
-      const u = unitSprite(this, CARD_X, cardY(i) + 20, this.era.id, k, 'p', k === 'heavy' ? 0.52 : 0.82).stop();
+      const u = unitSprite(this, CARD_X, cardY(i) + 20, this.era.id, k, 'p', k === 'heavy' ? 0.46 : 0.68).stop();
       u.setFrame(2);
       this.cardSpr[i] = u;
+      txt(this, CARD_X, cardY(i) - 38, ['CERCA', 'LEJOS', 'AIRE', 'FUERTE'][i], 19, '#ffffff', 5).setDepth(3);
     });
     this.meterG = this.add.graphics();
     this.drawMeters();
@@ -254,17 +276,22 @@ export class GameScene extends Phaser.Scene {
     // Pintura: tocar una pieza (sin arrastrar) cambia su color
     this.paintBtn = roundButton(this, SIDE_X, 748, 84, 'purple', 'ic_palette', () => popText(this, 360, 1130, 'Toca una pieza para cambiar su color', '#ffe27a', 28)).setDepth(20);
     this.paintBtn.add((this.paintT = txt(this, 28, 30, '', 30, '#ffffff', 7)));
+    txt(this, SIDE_X, 804, 'COLOR', 20, '#ffffff', 5);
     this.drawPaint();
     // Poder especial de la época
     this.powerBtn = roundButton(this, POWER_XY[0], POWER_XY[1], 100, 'gray', POWERS[this.era.id][0], () => this.castPower()).setDepth(20);
     this.powerG = this.add.graphics().setDepth(21);
+    txt(this, SIDE_X, 952, 'PODER', 20, '#ffffff', 5);
     this.drawPower();
     // Racha
     this.streakT = txt(this, 0, 30, '', 30, '#ffe27a', 7);
-    this.streakView = this.add.container(SIDE_X, 1010, [icon(this, 0, -8, 'ic_fire', 66), this.streakT]).setDepth(20).setVisible(false);
+    this.streakView = this.add.container(SIDE_X, 1040, [icon(this, 0, -8, 'ic_fire', 66), this.streakT, txt(this, 0, 64, 'RACHA', 20, '#ffffff', 5)]).setDepth(20).setVisible(false);
     this.ghost = this.add.container(0, 0).setDepth(50).setVisible(false);
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.moveDrag(p));
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => this.endDrag(p));
+    this.input.on('pointerupoutside', () => this.cancelDrag());
+    this.game.events.on(Phaser.Core.Events.BLUR, this.cancelDrag, this);
+    this.events.once('shutdown', () => this.game.events.off(Phaser.Core.Events.BLUR, this.cancelDrag, this));
 
     this.buildHud();
     this.countdownSub = txt(this, 360, 200, '', 30, '#ffffff', 7).setDepth(960).setVisible(false);
@@ -272,11 +299,7 @@ export class GameScene extends Phaser.Scene {
     this.lastCount = -1;
     this.refillPieces();
     this.showPreview();
-    if (this.mode === 'campaign' && this.level === 1 && this.eraIndex === 0 && !loadSaveCached().xp) {
-      this.breakTimer += 8;
-      this.hint = txt(this, 360, 420, 'Arrastra una pieza al tablero', 32, '#ffffff', 8).setDepth(970);
-      this.tweens.add({ targets: this.hint, scale: 1.05, yoyo: true, repeat: -1, duration: 450 });
-    }
+    if (!loadSave().tutorial) this.time.delayedCall(2300, () => this.startTutorial());
 
     const intro = this.mode === 'campaign' ? `${this.era.name}\nNivel ${this.level}` : `${this.era.name}\nSupervivencia`;
     const t = txt(this, 360, 270, intro, 56, '#ffe27a', 13).setDepth(1000).setScale(0);
@@ -312,7 +335,7 @@ export class GameScene extends Phaser.Scene {
     this.hpBar.fill.setTexture(pct > 0.35 ? 'bar_green' : 'bar_red');
     this.hpBar.set(pct);
     this.danger.setVisible(pct > 0 && pct <= 0.35);
-    this.hpT.setText(`${Math.max(0, Math.ceil(this.baseHp))}`);
+    this.hpT.setText(`TU BASE  ${Math.max(0, Math.ceil(this.baseHp))}`);
   }
 
   private drawPaint() {
@@ -330,7 +353,7 @@ export class GameScene extends Phaser.Scene {
   /** Cambia la pieza al siguiente color. Solo el primer cambio de cada pieza gasta pintura. */
   recolor(i: number) {
     const p = this.pieces[i];
-    if (!p || this.over || this.paused) return;
+    if (!p || this.over || this.paused || this.blocking) return;
     if (!p.painted) {
       if (this.paint <= 0) {
         popText(this, 360, 1130, '¡Sin pintura! Haz combos para ganar más', '#ff9a9a', 28);
@@ -344,6 +367,7 @@ export class GameScene extends Phaser.Scene {
     this.buildPieceView(i, true);
     audio.paint();
     this.checkMoves();
+    if (this.tutStep === 3) this.tutorial(4);
   }
 
   private drawMeters() {
@@ -359,6 +383,108 @@ export class GameScene extends Phaser.Scene {
         if (on) g.fillStyle(0xffffff, 0.6).fillRoundedRect(px + 4, y + 4, 9, 4, 2);
       }
     });
+  }
+
+  // ------------------------------------------------------------------ TUTORIAL
+  private startTutorial() {
+    if (this.over || this.wave > 0) return;
+    if (this.paused) return void this.time.delayedCall(500, () => this.startTutorial());
+    this.cancelDrag();
+    // tablero preparado: a la fila 4 le faltan dos cubos
+    this.board.reset();
+    this.cellImgs.forEach((row) => row.forEach((img, c) => (img?.destroy(), (row[c] = null))));
+    for (let c = 0; c < 4; c++) {
+      this.board.grid[3][c] = 'infantry';
+      this.cellImgs[3][c] = this.add.image(BOARD_X + (c + 0.5) * CELL, BOARD_Y + 3.5 * CELL, 'block_infantry').setScale(BS).setDepth(10);
+    }
+    this.pieces = [
+      { cells: [[0, 0], [0, 1]], kind: 'infantry', w: 2, h: 1 },
+      { cells: [[0, 0], [1, 0]], kind: 'infantry', w: 1, h: 2 },
+      { cells: [[0, 0], [0, 1], [0, 2]], kind: 'heavy', w: 3, h: 1 },
+    ];
+    for (let i = 0; i < 3; i++) this.buildPieceView(i, true);
+    this.coach = new Coach(this, () => this.endTutorial());
+    this.tutorial(1);
+  }
+
+  private tutorial(step: number) {
+    if (!this.coach || this.over) return;
+    this.tutStep = step;
+    const n = this.era.unitNames;
+    const next = () => this.tutorial(step + 1);
+    const slot = (i: number) => ({ x: TRAY_XS[i] - 114, y: TRAY_Y - 50, w: 228, h: 98 });
+    const row = { x: BOARD_X - 6, y: BOARD_Y + 3 * CELL - 6, w: COLS * CELL + 12, h: CELL + 12 };
+    if (step === 1)
+      this.coach.show({
+        text: 'Arrastra esta pieza al hueco para completar la fila',
+        y: 470,
+        holes: [slot(0), row],
+        drag: [TRAY_XS[0], TRAY_Y, BOARD_X + 5 * CELL, BOARD_Y + 3.5 * CELL],
+      });
+    else if (step === 2) {
+      this.coach.clear();
+      // se deja ver cómo los cubos llenan la tarjeta y sale la tropa
+      this.time.delayedCall(1900, () => {
+        if (this.tutStep !== 2) return;
+        this.coach?.show({
+          text: `¡Salió tu ${n.infantry}! Cada 4 cubos de un color que explotas llaman a la tropa de esa tarjeta`,
+          y: 296,
+          holes: [{ x: 2, y: cardY(0) - 58, w: 108, h: 118 }, { x: 4, y: 400, w: 380, h: 270 }],
+          next,
+        });
+      });
+    } else if (step === 3)
+      this.coach.show({
+        text: '¿Quieres otra tropa? Toca esta pieza SIN arrastrarla y cambia de color. Cada pieza gasta 1 pintura',
+        y: 470,
+        holes: [slot(1), { x: SIDE_X - 50, y: 700, w: 100, h: 122 }],
+        tap: [TRAY_XS[1], TRAY_Y],
+      });
+    else if (step === 4)
+      this.coach.show({
+        text: 'Rojo pelea de cerca\nAzul dispara de lejos\nVerde vuela\nAmarillo es lento pero muy fuerte',
+        y: 460,
+        holes: [{ x: 2, y: cardY(0) - 58, w: 108, h: 474 }],
+        next,
+      });
+    else if (step === 5)
+      this.coach.show({
+        text: 'Aquí ves qué enemigos vienen. Contra los que vuelan solo sirven azul y verde',
+        y: 560,
+        holes: [{ x: 140, y: 290, w: 440, h: 136 }],
+        next,
+      });
+    else if (step === 6)
+      this.coach.show({
+        text:
+          this.mode === 'campaign'
+            ? 'Ganas si destruyes el PORTAL o vences todas las oleadas. Pierdes si TU BASE llega a 0'
+            : 'Aguanta todas las oleadas que puedas. Pierdes si TU BASE llega a 0',
+        y: 900,
+        holes: [{ x: 560, y: 286, w: 158, h: 336 }, { x: 440, y: 4, w: 276, h: 56 }],
+        next,
+      });
+    else if (step === 7)
+      this.coach.show({
+        text: 'Limpiar líneas también carga tu PODER. Cuando brille en rojo, tócalo para golpear a todos los enemigos',
+        y: 470,
+        holes: [{ x: SIDE_X - 54, y: 816, w: 108, h: 152 }],
+        next,
+      });
+    else this.endTutorial();
+  }
+
+  private endTutorial() {
+    this.tutStep = 0;
+    this.coach?.destroy();
+    this.coach = undefined;
+    const sv = loadSave();
+    sv.tutorial = true;
+    writeSave(sv);
+    this.paint = PAINT_START;
+    this.drawPaint();
+    this.breakTimer = FIRST_BREAK;
+    popText(this, 360, 470, '¡A JUGAR!', '#a4f58a', 72);
   }
 
   // ------------------------------------------------------------------ PIEZAS
@@ -397,7 +523,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   private startDrag(i: number, ptr: Phaser.Input.Pointer) {
-    if (this.over || this.paused || !this.pieces[i] || this.dragIndex >= 0) return;
+    if (this.over || this.paused || this.blocking || !this.pieces[i] || !this.pieceViews[i] || this.dragIndex >= 0) return;
+    if (this.tutStep && (this.tutStep === 1 ? i !== 0 : this.tutStep !== 3 || i !== 1)) return;
+    this.dragPointer = ptr.id;
     const p = this.pieces[i]!;
     this.dragIndex = i;
     this.dragStart.set(ptr.x, ptr.y);
@@ -405,29 +533,41 @@ export class GameScene extends Phaser.Scene {
     audio.pick();
     const c = this.pieceViews[i]!;
     c.setScale(1).setDepth(800);
-    // la pieza flota por encima del dedo para que se vea
-    this.dragOffset.set((p.w * CELL) / 2, p.h * CELL + 50);
+    // con el dedo, la pieza flota por encima para que se vea; con el mouse va centrada en el cursor
+    this.dragOffset.set((p.w * CELL) / 2, ptr.wasTouch ? p.h * CELL + 50 : (p.h * CELL) / 2);
     this.moveDrag(ptr);
   }
 
+  /** Lugar válido más cercano a la pieza (perdona hasta casi una casilla de error). */
   private dragCell(i = this.dragIndex): { row: number; col: number } | null {
     const c = this.pieceViews[i];
-    if (!c) return null;
-    const col = Math.round((c.x - BOARD_X) / CELL);
-    const row = Math.round((c.y - BOARD_Y) / CELL);
-    return { row, col };
+    const p = this.pieces[i];
+    if (!c || !p) return null;
+    const fx = (c.x - BOARD_X) / CELL;
+    const fy = (c.y - BOARD_Y) / CELL;
+    let best: { row: number; col: number } | null = null;
+    let bestD = 0.95;
+    for (let row = Math.floor(fy); row <= Math.floor(fy) + 1; row++)
+      for (let col = Math.floor(fx); col <= Math.floor(fx) + 1; col++) {
+        const d = Math.hypot(row - fy, col - fx);
+        if (d < bestD && this.board.canPlace(p, row, col)) {
+          bestD = d;
+          best = { row, col };
+        }
+      }
+    return best;
   }
 
   private moveDrag(ptr: Phaser.Input.Pointer) {
-    if (this.dragIndex < 0) return;
+    if (this.dragIndex < 0 || ptr.id !== this.dragPointer) return;
     const c = this.pieceViews[this.dragIndex]!;
     c.x = ptr.x - this.dragOffset.x;
     c.y = ptr.y - this.dragOffset.y;
     const p = this.pieces[this.dragIndex]!;
-    const pos = this.dragCell()!;
+    const pos = this.dragCell();
     this.ghost.removeAll(true);
     this.resetCellHighlights();
-    if (this.board.canPlace(p, pos.row, pos.col)) {
+    if (pos) {
       this.ghost.setVisible(true).setPosition(BOARD_X + pos.col * CELL, BOARD_Y + pos.row * CELL);
       for (const [r, col] of p.cells)
         this.ghost.add(this.add.image(col * CELL + CELL / 2, r * CELL + CELL / 2, `block_${p.kind}`).setScale(BS).setAlpha(0.45));
@@ -457,8 +597,19 @@ export class GameScene extends Phaser.Scene {
     for (const row of this.cellImgs) for (const img of row) img?.clearTint();
   }
 
+  /** Devuelve la pieza a la bandeja (pausa, fin de partida o dedo fuera de la pantalla). */
+  private cancelDrag() {
+    const i = this.dragIndex;
+    if (i < 0) return;
+    this.dragIndex = -1;
+    this.ghost.setVisible(false).removeAll(true);
+    this.resetCellHighlights();
+    this.pieceViews[i]?.setDepth(100);
+    this.placeInTray(i);
+  }
+
   private endDrag(ptr: Phaser.Input.Pointer) {
-    if (this.dragIndex < 0) return;
+    if (this.dragIndex < 0 || ptr.id !== this.dragPointer) return;
     const i = this.dragIndex;
     this.dragIndex = -1;
     this.ghost.setVisible(false).removeAll(true);
@@ -471,8 +622,8 @@ export class GameScene extends Phaser.Scene {
       this.recolor(i);
       return;
     }
-    const pos = this.dragCell(i)!;
-    if (this.board.canPlace(p, pos.row, pos.col)) {
+    const pos = this.dragCell(i);
+    if (pos && (!this.tutStep || (this.tutStep === 1 && pos.row === 3 && pos.col === 4))) {
       this.placePiece(i, pos.row, pos.col);
     } else {
       const c = this.pieceViews[i]!;
@@ -500,12 +651,11 @@ export class GameScene extends Phaser.Scene {
     }
     this.score += p.cells.length;
     audio.place();
-    this.hint?.setText('Llena una fila o columna: ¡cada color invoca su tropa!').setFontSize(25);
-    if (this.resolveClears()) {
+    const cleared = this.resolveClears();
+    if (this.tutStep === 1) this.tutorial(2);
+    if (cleared) {
       this.streak++;
       this.sinceClear = 0;
-      this.hint?.destroy();
-      this.hint = undefined;
       this.onStreak();
     } else if (this.streak && ++this.sinceClear >= STREAK_GRACE) {
       this.streak = 0;
@@ -632,7 +782,7 @@ export class GameScene extends Phaser.Scene {
     for (const o of this.units) {
       if (!o.alive || o.side === 1 || o.flying || Math.abs(o.x - u.x) > 170) continue;
       o.hp -= u.atk * 0.8;
-      o.x = Math.max(BASE_X + 20, o.x - 55);
+      o.push = 55;
       if (o.hp <= 0) this.killUnit(o);
     }
   }
@@ -705,13 +855,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   private checkMoves() {
+    if (this.blocking) return;
     const remaining = this.pieces.map((p, i) => ({ p, i })).filter((o) => o.p);
     remaining.forEach(({ p, i }) => this.pieceViews[i]?.setAlpha(this.board.fitsAnywhere(p!) ? 1 : 0.35));
     if (remaining.length && remaining.every(({ p }) => !this.board.fitsAnywhere(p!))) {
-      // Tablero bloqueado: castigo a la base y limpieza
+      // Tablero bloqueado: castigo a la base y limpieza (una sola vez)
+      this.blocking = true;
       this.time.delayedCall(400, () => {
         if (this.over) return;
-        popText(this, 360, BOARD_Y + 240, '¡BLOQUEADO! -15', '#ff6b6b', 52);
+        popText(this, 360, BOARD_Y + 160, '¡TABLERO LLENO!', '#ff6b6b', 54);
+        popText(this, 360, BOARD_Y + 240, 'Ninguna pieza cabía: tu base pierde 15', '#ffffff', 30);
         audio.blocked();
         this.damageBase(15);
         for (let r = 0; r < ROWS; r++)
@@ -721,8 +874,15 @@ export class GameScene extends Phaser.Scene {
             this.cellImgs[r][c] = null;
           }
         this.board.reset();
-        this.pieces.forEach((_, i) => this.pieceViews[i]?.destroy());
-        this.time.delayedCall(500, () => this.refillPieces());
+        for (let i = 0; i < 3; i++) {
+          this.pieceViews[i]?.destroy();
+          this.pieceViews[i] = null;
+          this.pieces[i] = null;
+        }
+        this.time.delayedCall(500, () => {
+          this.blocking = false;
+          this.refillPieces();
+        });
       });
     }
   }
@@ -757,7 +917,7 @@ export class GameScene extends Phaser.Scene {
       maxHp: s.hp * m,
       atk: s.atk * m,
       range: s.range,
-      speed: s.speed * (side === 1 ? 0.75 : 1),
+      speed: s.speed * (side === 1 ? 0.75 : 1) * Phaser.Math.FloatBetween(0.9, 1.1),
       cd: s.cd,
       t: 0.3,
       flying: s.flying,
@@ -771,6 +931,10 @@ export class GameScene extends Phaser.Scene {
       phase: Math.random() * 10,
       boss: false,
       special: 0,
+      lunge: 0,
+      spread: ((this.unitCount++ * 0.618) % 1) * (side === 0 ? 130 : 70),
+      push: 0,
+      retreat: 0,
     };
     this.units.push(u);
     return u;
@@ -782,7 +946,7 @@ export class GameScene extends Phaser.Scene {
     if (army.length >= ARMY_MAX) {
       // ejército lleno: el refuerzo cura a todos
       for (const o of army) o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.25);
-      popText(this, 250, 250, 'Ejército lleno: ¡tropas curadas!', '#a4f58a', 30);
+      if (this.time.now - this.fullMsg > 2500) popText(this, 250, 250, 'Ejército lleno: ¡tropas curadas!', '#a4f58a', 30), (this.fullMsg = this.time.now);
       return;
     }
     const ki = KINDS.indexOf(kind);
@@ -846,7 +1010,7 @@ export class GameScene extends Phaser.Scene {
     this.spawnInterval = this.mode === 'campaign' ? Math.max(1.4, 2.7 - this.level * 0.12) : Math.max(0.8, 2.7 - this.wave * 0.08);
     this.spawnTimer = 0;
     this.waveState = 'spawning';
-    if (this.mode === 'campaign' ? this.bossPending && this.wave === this.totalWaves : this.wave % 5 === 0) this.time.delayedCall(2500, () => !this.over && this.spawnBoss());
+    if (this.mode === 'campaign' ? this.bossPending && this.wave === this.totalWaves : this.wave % 5 === 0) this.time.delayedCall(2500, () => !this.over && !this.portalDown && this.waveState !== 'break' && this.spawnBoss());
     const label = this.mode === 'campaign' && this.wave === this.totalWaves ? '¡ÚLTIMA OLEADA!' : `OLEADA ${this.wave}`;
     popText(this, 360, 260, label, '#ff6b6b', 56);
     audio.waveStart();
@@ -858,7 +1022,9 @@ export class GameScene extends Phaser.Scene {
     audio.baseHit();
     this.baseImg.setTintFill(0xffffff);
     this.time.delayedCall(80, () => this.baseImg.clearTint());
-    this.tweens.add({ targets: this.baseImg, x: this.baseImg.x - 4, yoyo: true, duration: 50, repeat: 1 });
+    this.tweens.killTweensOf(this.baseImg);
+    this.baseImg.x = BASE_X - 2;
+    this.tweens.add({ targets: this.baseImg, x: BASE_X - 6, yoyo: true, duration: 50, repeat: 1 });
     this.updateHud();
     if (this.baseHp <= 0) this.finish(false);
   }
@@ -941,6 +1107,7 @@ export class GameScene extends Phaser.Scene {
       c.add([u, txt(this, x + 28, 6, `x${this.nextWave.filter((q) => q === k).length}`, 26, '#ffffff', 6)]);
     });
     if (boss) c.add([icon(this, ((n - 1) / 2) * 104, -10, 'ic_crown', 46), txt(this, ((n - 1) / 2) * 104, 22, 'JEFE', 20, '#ff8a8a', 5)]);
+    c.add(txt(this, 0, -44, 'VIENEN', 20, '#ff9a8a', 5));
     if (kinds.includes('flyer')) c.add(txt(this, 0, 56, 'Contra voladores: cubos azules y verdes', 22, '#a4f58a', 6));
     c.setScale(0);
     this.tweens.add({ targets: c, scale: 1, duration: 320, delay: this.wave ? 1100 : 2000, ease: 'Back.Out' });
@@ -950,7 +1117,7 @@ export class GameScene extends Phaser.Scene {
   private attack(u: Unit, target: Unit | null) {
     const key = unitKey(this.era.id, u.kind, u.side === 0 ? 'p' : 'e');
     u.spr.play(`${key}_atk`);
-    this.tweens.add({ targets: u.spr, x: u.x + (u.spr.flipX ? -9 : 9), duration: 80, yoyo: true });
+    this.tweens.add({ targets: u, lunge: u.spr.flipX ? -12 : 12, duration: 80, yoyo: true, onComplete: () => (u.lunge = 0) });
     const toPortal = !target && u.side === 0;
     const tx = target ? target.x : toPortal ? PORTAL_X : BASE_X;
     const ty = target ? target.baseY - 40 : GROUND_Y - (toPortal ? 90 : 65);
@@ -990,7 +1157,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private portalHpFor(): number {
-    if (this.mode === 'campaign') return 260 + 70 * this.level;
+    if (this.mode === 'campaign') return 420 + 90 * this.level;
     return 220 + 60 * Math.max(1, this.wave);
   }
 
@@ -1005,14 +1172,15 @@ export class GameScene extends Phaser.Scene {
 
   /** En el nivel del jefe el portal no recibe daño hasta derrotarlo. */
   private shielded() {
-    // en supervivencia el portal solo es vulnerable mientras hay oleada
-    if (this.mode === 'survival') return this.waveState === 'break';
+    // el portal solo es vulnerable mientras hay oleada
+    if (this.tutStep || this.waveState === 'break') return true;
     return this.mode === 'campaign' && this.level === LEVELS_PER_ERA && (this.bossPending || !!this.boss);
   }
 
   private drawPortalBar() {
     const g = this.portalBar;
     g.clear();
+    this.portalLabel.setVisible(!this.portalDown).setText(this.shielded() ? 'CON ESCUDO' : 'PORTAL').setColor(this.shielded() ? '#8ff0ff' : '#ffffff');
     if (this.portalDown) return;
     const w = 96;
     const x = 720 - w - 14;
@@ -1031,8 +1199,11 @@ export class GameScene extends Phaser.Scene {
     }
     this.portalHp -= d;
     audio.portalHit();
-    this.portalImg.setTintFill(0xffffff);
-    this.time.delayedCall(70, () => this.portalImg.clearTint());
+    if (this.time.now - this.lastFlash > 260) {
+      this.lastFlash = this.time.now;
+      this.portalImg.setTint(0xffa0a0);
+      this.time.delayedCall(90, () => this.portalImg.clearTint());
+    }
     this.tweens.add({ targets: this.portalImg, scaleX: 0.86, duration: 60, yoyo: true });
     const s = this.add.image(x + Phaser.Math.Between(-10, 10), y + Phaser.Math.Between(-20, 20), 'spark').setTint(0xffeb3b).setDepth(903);
     this.tweens.add({ targets: s, scale: 2.5, alpha: 0, duration: 220, onComplete: () => s.destroy() });
@@ -1070,7 +1241,7 @@ export class GameScene extends Phaser.Scene {
       this.breakTimer = WAVE_BREAK;
       this.showPreview();
       // la tropa vuelve a casa a prepararse
-      for (const u of this.units) if (u.alive && u.side === 0) u.x = Math.min(u.x, BASE_X + 60 + Math.random() * 120);
+      for (const u of this.units) if (u.alive && u.side === 0) u.retreat = BASE_X + 60 + Math.random() * 160;
       this.time.delayedCall(3000, () => {
         if (this.over) return;
         this.resetPortal();
@@ -1128,11 +1299,19 @@ export class GameScene extends Phaser.Scene {
     if (this.over || this.paused) return;
     const dt = Math.min(deltaMs / 1000, 0.05);
 
-    // Oleadas
-    if (this.waveState === 'break') {
+    if (this.shielded() !== this.wasShielded) {
+      this.wasShielded = this.shielded();
+      this.drawPortalBar();
+    }
+
+    // Oleadas (en pausa durante el tutorial)
+    if (this.tutStep) {
+      this.countdown.setVisible(false);
+      this.countdownSub.setVisible(false);
+    } else if (this.waveState === 'break') {
       this.breakTimer -= dt;
       const n = Math.ceil(this.breakTimer);
-      const show = this.breakTimer > 0 && !this.portalDown && (this.wave === 0 ? this.breakTimer < FIRST_BREAK - 2 : true);
+      const show = this.breakTimer > 0 && !this.portalDown && (this.wave === 0 ? this.breakTimer < FIRST_BREAK - 2 : this.breakTimer < WAVE_BREAK - 1.3);
       this.countdown.setVisible(show);
       this.countdownSub.setVisible(show);
       if (show && n !== this.lastCount) {
@@ -1164,6 +1343,7 @@ export class GameScene extends Phaser.Scene {
       this.waveState = 'break';
       this.breakTimer = WAVE_BREAK;
       this.showPreview();
+      for (const u of this.units) if (u.alive && u.side === 0 && u.x > RALLY_X) u.retreat = RALLY_X - u.spread;
       if (this.mode === 'survival') this.score += 50 * this.wave;
       popText(this, 360, 260, '¡OLEADA SUPERADA!', '#a4f58a', 48);
       this.addPaint();
@@ -1175,38 +1355,49 @@ export class GameScene extends Phaser.Scene {
       u.t -= dt;
       u.phase += dt;
       if (u.boss && (u.special -= dt) <= 0) this.bossStomp(u);
+      if (u.push > 0) {
+        const d = Math.min(u.push, 320 * dt);
+        u.push -= d;
+        u.x = Math.max(BASE_X + 20, u.x - d);
+      }
+      // entre oleadas esperan a media pista; durante la oleada avanzan hasta el portal
+      const maxX = (this.waveState === 'break' ? RALLY_X : PLAYER_MAX_X - (u.flying ? 0 : 30)) - u.spread;
+      if (u.retreat && (u.x <= u.retreat || this.waveState !== 'break')) u.retreat = 0;
       // los enemigos salen del portal antes de pelear, para que siempre se les pueda alcanzar
-      const target = u.side === 1 && u.x > PORTAL_X - 65 ? null : this.findTarget(u);
+      const target = u.retreat || (u.side === 1 && u.x > PORTAL_X - 65) ? null : this.findTarget(u);
+      const chase = !target && u.side === 0 ? this.nearestHittable(u) : null;
       let attackingBase = false;
-      if (!target && u.side === 1 && u.x - BASE_X <= u.range + 40) attackingBase = true;
-      // al llegar a la orilla, las unidades del jugador golpean el portal enemigo
+      if (!target && u.side === 1 && u.x - BASE_X <= u.range + 40 + u.spread * 0.5) attackingBase = true;
+      // al llegar a la orilla, las tropas golpean el portal
       // (pero si un enemigo se les coló hacia la base, primero van por él)
-      const sneaky = !target && u.side === 0 ? this.nearestHittable(u) : null;
-      const defend = !!sneaky && sneaky.x < u.x - 10;
-      if (!target && u.side === 0 && !defend && !this.portalDown && !this.shielded() && PORTAL_X - u.x <= u.range + 45) attackingBase = true;
+      const defend = !!chase && chase.x < u.x - 10;
+      if (!target && u.side === 0 && !u.retreat && !defend && !this.portalDown && !this.shielded() && (u.x >= maxX - 1 || PORTAL_X - u.x <= u.range + 45)) attackingBase = true;
       if (target || attackingBase) {
         if (u.t <= 0) {
           u.t = u.cd;
           this.attack(u, target);
         }
-        u.spr.y = u.baseY + (u.flying ? Math.sin(u.phase * 4) * 5 : 0);
-        if (target) face(u.spr, target.x < u.x);
-        else face(u.spr, u.side === 1);
+        if (!target) face(u.spr, u.side === 1);
+        else if (Math.abs(target.x - u.x) > 12) face(u.spr, target.x < u.x);
       } else {
+        // si hay un enemigo cerca de la orilla se acercan todo lo que puedan; si no, esperan en su lugar
+        const limit = chase && chase.x > u.x ? PLAYER_MAX_X - (u.flying ? 0 : 30) : maxX;
+        const before = u.x;
+        if (u.retreat) u.x -= u.speed * 3 * dt;
+        else if (u.side === 1) u.x -= u.speed * dt;
+        else if (defend) u.x = Math.max(BASE_X + 20, u.x - u.speed * dt);
+        else if (u.x < limit) u.x = Math.min(limit, u.x + u.speed * dt);
         const walk = `${unitKey(this.era.id, u.kind, u.side === 0 ? 'p' : 'e')}_walk`;
-        if (!u.spr.anims.isPlaying || u.spr.anims.getName() !== walk) u.spr.play(walk);
-        let dir = u.side === 0 ? 1 : -1;
-        if (u.side === 0) {
-          // perseguir al enemigo más cercano que pueda golpear (aunque se haya pasado)
-          const chase = this.nearestHittable(u);
-          if (chase && chase.x < u.x - 10) dir = -1;
+        if (Math.abs(u.x - before) > 0.01 || u.flying) {
+          if (!u.spr.anims.isPlaying || u.spr.anims.getName() !== walk) u.spr.play(walk);
+        } else if (u.spr.anims.isPlaying && u.spr.anims.getName() === walk) {
+          u.spr.stop();
+          u.spr.setFrame(0);
         }
-        face(u.spr, dir < 0);
-        u.x += dir * u.speed * dt;
-        if (u.side === 0) u.x = Phaser.Math.Clamp(u.x, BASE_X + 20, PLAYER_MAX_X - (u.flying ? 0 : 30));
-        u.spr.y = u.baseY - (u.flying ? Math.sin(u.phase * 4) * 8 : 0);
+        face(u.spr, u.x < before - 0.01 || (u.side === 1 && u.x <= before));
       }
-      if (!this.tweens.isTweening(u.spr)) u.spr.x = u.x;
+      u.spr.y = u.baseY + (u.flying ? Math.sin(u.phase * 4) * 7 : 0);
+      u.spr.x = u.x + u.lunge;
       u.ring.x = u.x;
     }
     this.units = this.units.filter((u) => u.alive || u.spr.active);
@@ -1234,6 +1425,7 @@ export class GameScene extends Phaser.Scene {
   private togglePause() {
     if (this.over) return;
     this.paused = !this.paused;
+    this.cancelDrag();
     if (this.paused) {
       this.tweens.pauseAll();
       this.time.paused = true;
@@ -1257,7 +1449,7 @@ export class GameScene extends Phaser.Scene {
   private finish(victory: boolean) {
     if (this.over) return;
     this.over = true;
-    this.dragIndex = -1;
+    this.cancelDrag();
     audio.stopMusic();
     if (victory || this.mode === 'survival') audio.victory();
     else audio.defeat();
@@ -1322,7 +1514,7 @@ export class GameScene extends Phaser.Scene {
       o.add(txt(this, 420, 474, `${Math.max(0, this.wave - 1)} ${this.wave === 2 ? 'OLEADA' : 'OLEADAS'}`, 58, '#ffe27a', 11));
       o.add(fit(txt(this, 420, 532, newRecord ? '¡NUEVO RÉCORD!' : 'resistidas', 30, newRecord ? '#ff9ae0' : '#ffffff', 7), 360));
     }
-    o.add(txt(this, 360, 600, `${this.score} pts  ·  ${this.kills} enemigos`, 28, '#ffffff', 6));
+    o.add(txt(this, 360, 600, `${this.score} pts  ·  ${this.kills} ${this.kills === 1 ? 'enemigo' : 'enemigos'}`, 28, '#ffffff', 6));
     o.add(pill(this, 226, 664, 220, 60));
     o.add(icon(this, 140, 664, 'ic_coin', 72));
     o.add(txt(this, 240, 664, `+${this.coinsEarned}`, 34, '#ffe27a', 7));

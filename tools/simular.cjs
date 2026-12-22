@@ -2,7 +2,7 @@
 const { chromium } = require('playwright'); const [,,list,N='4',think='2.6']=process.argv;
 (async()=>{ const b=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']}); const errs=[]; const jobs=list.split(';').map(x=>x.split(',')); 
  const one=async([era,mode,level,upg])=>{ const p=await b.newPage({viewport:{width:180,height:320}}); p.on('pageerror',e=>errs.push(e.message));
- await p.addInitScript(u=>localStorage.setItem('tcubefight-save-v1',JSON.stringify({coins:0,xp:0,unitLevels:{infantry:u,archer:u,flyer:u,heavy:u},progress:{piedra:5,castillos:5,actualidad:5},survival:{},lastDaily:'2999-01-01'})),+upg||1);
+ await p.addInitScript(u=>localStorage.setItem('tcubefight-save-v1',JSON.stringify({coins:0,xp:0,unitLevels:{infantry:u,archer:u,flyer:u,heavy:u},progress:{piedra:5,castillos:5,actualidad:5},survival:{},lastDaily:'2999-01-01',tutorial:true})),+upg||1);
  await p.goto('http://localhost:4173/'); await p.waitForFunction(()=>window.game?.scene.isActive('Menu'),null,{timeout:30000});
  const r=await p.evaluate(async([e,m,l,N,think])=>{ const G=window.game; G.loop.stop(); let now=performance.now(); const DT=1000/30; const step=()=>{now+=DT;G.headlessStep(now,DT)}; const out=[];
   for(let k=0;k<N;k++){ G.scene.getScene(k?'Game':'Menu').scene.start('Game',{eraIndex:e,mode:m,level:l}); step();step(); const g=window.gameScene; g.tweens.getDelta=()=>DT; let t=0,last=0,low=1e9;

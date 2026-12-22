@@ -90,10 +90,19 @@ export function button(scene: Phaser.Scene, x: number, y: number, w: number, h: 
   };
   layout(false);
   c.setSize(w, h).setInteractive({ useHandCursor: true });
-  c.on('pointerdown', () => enabled && layout(true));
-  c.on('pointerout', () => layout(false));
+  // solo cuenta si se pulsó aquí (soltar una pieza encima no activa el botón)
+  let down = false;
+  c.on('pointerdown', () => {
+    down = true;
+    if (enabled) layout(true);
+  });
+  c.on('pointerout', () => {
+    down = false;
+    layout(false);
+  });
   c.on('pointerup', () => {
-    if (!enabled) return;
+    if (!enabled || !down) return;
+    down = false;
     layout(false);
     audio.click();
     onClick();
@@ -117,7 +126,12 @@ export function roundButton(scene: Phaser.Scene, x: number, y: number, size: num
   const im = scene.add.image(0, -1, ic).setDisplaySize(size * 0.54, size * 0.54);
   c.add([bg, im]);
   c.setSize(size, size).setInteractive({ useHandCursor: true });
+  let down = false;
+  c.on('pointerdown', () => (down = true));
+  c.on('pointerout', () => (down = false));
   c.on('pointerup', () => {
+    if (!down) return;
+    down = false;
     audio.click();
     scene.tweens.add({ targets: c, scale: { from: 0.85, to: 1 }, duration: 180, ease: 'Back.Out' });
     onClick();

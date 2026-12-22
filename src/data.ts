@@ -80,6 +80,7 @@ export interface SaveData {
   chest: number; // puntos acumulados para abrir el cofre
   lastDaily: string; // fecha local del último regalo (AAAA-MM-DD)
   dailyStreak: number;
+  tutorial: boolean; // ya vio el tutorial
 }
 
 const SAVE_KEY = 'tcubefight-save-v1';
@@ -95,6 +96,7 @@ export function defaultSave(): SaveData {
     chest: 0,
     lastDaily: '',
     dailyStreak: 0,
+    tutorial: false,
   };
 }
 
@@ -156,8 +158,8 @@ export function claimDaily(save: SaveData): { coins: number; day: number } {
 /** Dificultad de campaña, ajustada con partidas simuladas. */
 export const DIFFICULTY = {
   waves: [2, 3, 3, 4, 3],
-  eraPower: [0.8, 0.98, 1.16, 1.34],
-  levelPower: 0.06,
+  eraPower: [0.82, 1.04, 1.26, 1.48],
+  levelPower: 0.12,
   wavePower: 0.04,
 };
 

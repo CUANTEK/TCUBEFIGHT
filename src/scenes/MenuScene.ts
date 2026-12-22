@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { CHEST_GOAL, ERAS, KINDS, chestCoins, claimDaily, dailyReady, loadSave, playerLevel, upgradeCost, writeSave, xpForLevel } from '../data';
 import { audio } from '../audio';
 import { unitSprite } from '../game/Units';
-import { audioToggles, bar, button, fit, icon, menuBackdrop, pill, popText, pulse, rays, rewardPopup, txt } from '../ui';
+import { audioToggles, bar, button, fit, icon, menuBackdrop, pill, popText, pulse, rays, rewardPopup, roundButton, txt } from '../ui';
 
 /** Portada: logo, el ejército de la época marchando y un gran botón JUGAR. */
 export class MenuScene extends Phaser.Scene {
@@ -85,6 +85,15 @@ export class MenuScene extends Phaser.Scene {
     pulse(this, button(this, 360, 1056, 470, 136, 'JUGAR', 'green', () => this.scene.start('Mode'), 70, 'g_play'));
     button(this, 360, 1194, 380, 104, 'MEJORAS', 'orange', () => this.scene.start('Shop'), 42, 'ic_hammer');
     if (KINDS.some((k) => save.coins >= upgradeCost(save.unitLevels[k]))) badge(536, 1150);
+    // Repetir el tutorial cuando se quiera
+    const help = roundButton(this, 672, 140, 72, 'blue', 'ic_star', () => {
+      const sv = loadSave();
+      sv.tutorial = false;
+      writeSave(sv);
+      this.scene.start('Game', { eraIndex: 0, mode: 'campaign', level: 1 });
+    });
+    help.im.setVisible(false);
+    help.add(txt(this, 0, -1, '?', 44, '#ffffff', 8));
     const [, s] = audioToggles(this, 84, 1194);
     s.x = 636;
   }
